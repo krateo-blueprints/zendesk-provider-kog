@@ -1,0 +1,135 @@
+{{- /*
+  The request kind is the chart's only definition: with it off the chart would render nothing and
+  report success, which reads exactly like a working install. Fail closed instead.
+*/ -}}
+{{- if not .Values.restDefinitions.request.enabled }}
+{{- fail "restDefinitions.request.enabled is false, so zendesk-kog would install nothing and report success. It is the chart's only definition: to turn the service desk off, do not install zendesk-kog (disable the feature that installs it) instead of disabling the definition" }}
+{{- end }}
+{{- if .Values.restDefinitions.request.enabled }}
+{{- $rd := .Values.restDefinitions.request }}
+{{- $base := toString (.Values.zendesk.baseUrl | default "") }}
+{{- if not (regexMatch "^https?://[^/?#]+$" $base) }}
+{{- fail (printf "restDefinitions.request.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://krateo.zendesk.com), got %q" $base) }}
+{{- end }}
+{{- $ref := int64 ($rd.referenceFieldId | default 0) }}
+{{- if not (gt $ref 0) }}
+{{- fail "restDefinitions.request.enabled requires restDefinitions.request.referenceFieldId: the id of the \"Krateo reference\" custom ticket field (end-user visible and editable) on the Zendesk instance" }}
+{{- end }}
+{{- $rk := $rd.requestKind | default dict }}
+{{- $kindField := int64 ($rk.fieldId | default 0) }}
+{{- if not (gt $kindField 0) }}
+{{- fail "restDefinitions.request.enabled requires restDefinitions.request.requestKind.fieldId: the id of the \"Request kind\" tagger custom field (required for end users)" }}
+{{- end }}
+{{- $rkv := $rk.values | default dict }}
+{{- if or (empty $rkv.bug) (empty $rkv.feature) }}
+{{- fail "restDefinitions.request.requestKind.values.bug and .feature are both required: every spec.kind (Bug, FeatureRequest) must map to a \"Request kind\" tag value" }}
+{{- end }}
+{{- $tags := dict "Bug" (toString $rkv.bug) "FeatureRequest" (toString $rkv.feature) }}
+{{- $form := "{}" }}
+{{- if $rd.ticketFormId }}
+{{- $form = printf "{ticket_form_id: %d}" (int64 $rd.ticketFormId) }}
+{{- end }}
+{{- $maxPages := int64 ($rd.listMaxPages | default 50) }}
+{{- if or (lt $maxPages 1) (gt $maxPages 1000) }}
+{{- fail (printf "restDefinitions.request.listMaxPages must be in [1, 1000] (rest-dynamic-controller's bound), got %d" $maxPages) }}
+{{- end }}
+apiVersion: ogen.krateo.io/v1alpha1
+kind: RestDefinition
+metadata:
+  name: {{ .Release.Name }}-request
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+  {{- if .Values.verbose }}
+  annotations:
+    krateo.io/connector-verbose: "true"
+  {{- end }}
+spec:
+  oasPath: configmap://{{ .Release.Namespace }}/{{ .Release.Name }}-request/request.yaml
+  resourceGroup: {{ .Values.resourceGroup }}
+  resource:
+    kind: {{ $rd.kind }}
+    # Filing a support request is a fire-once action, so the kind is a `dispatch` resource, not
+    # create/update/delete. rest-dynamic-controller calls Zendesk directly; there is no wrapper service.
+    #   - observe = walk the token user's requests (GET /api/v2/requests, cursor pagination) looking for
+    #     spec.krateo_reference: found => Ready, nothing fires; every page read and absent => the
+    #     dispatch fires. A walk that stops early (page cap, has_more with no cursor, unreadable
+    #     has_more) is an ERROR, never absence, so it can never file a duplicate. Spec drift is never
+    #     compared, so an agent re-prioritizing the ticket is not "drift" to undo.
+    #   - the dispatched token is recorded only after the POST succeeds, so a failed POST (expired
+    #     token, 422, 5xx) is retried, and a POST whose response was lost is found by the walk instead
+    #     of filed twice.
+    #   - an empty krateo_reference HOLDS the CR (nothing is filed).
+    #   - delete is a no-op that releases the finalizer: Zendesk is never called, the request stays.
+    # Status is projected from the matched list item.
+    additionalStatusFields:
+      - id
+      - status
+      - priority
+      - url
+      - html_url
+      - created_at
+      - updated_at
+    verbsDescription:
+      - action: dispatch
+        method: POST
+        path: /api/v2/requests
+        # The flat spec -> Zendesk's Create Request envelope. An ALLOWLIST: only subject (with the
+        # install-time prefix), description (-> the opening comment), priority, the correlation token
+        # and the request kind (-> their custom fields) are sent, plus the install-time ticket form.
+        # requester, organization_id, collaborators and anything else are never sent, so the request is
+        # always filed by, and visible to, the token's own end user.
+        requestTransform:
+          inline: |-
+            {request: (
+              {
+                comment: {body: .description},
+                custom_fields: [
+                  {id: {{ $ref }}, value: .krateo_reference},
+                  {id: {{ $kindField }}, value: ({{ toJson $tags }}[.kind // "Bug"])}
+                ]
+              }
+              + (if (.subject // "") != "" then {subject: ({{ toJson (toString ($rd.subjectPrefix | default "")) }} + .subject)} else {} end)
+              + (if (.priority // "") != "" then {priority: .priority} else {} end)
+              + {{ $form }}
+            )}
+        correlation:
+          fromSpec: krateo_reference
+          echoedAt: .krateo_reference
+          observe:
+            method: GET
+            path: /api/v2/requests
+            itemsPath: requests
+            # Zendesk answers /api/v2/requests in cursor mode ONLY when page[size] is sent; without it
+            # the endpoint falls back to offset pagination, which carries no meta.has_more.
+            queries:
+              - name: "page[size]"
+                value: "100"
+            pagination:
+              type: continuationToken
+              continuationToken:
+                request:
+                  tokenIn: query
+                  tokenPath: "page[after]"
+                response:
+                  tokenIn: body
+                  tokenPath: meta.after_cursor
+                  # Zendesk's only documented end signal. Authoritative: has_more false ends the walk
+                  # whether after_cursor is then absent, null or still present.
+                  hasMorePath: meta.has_more
+                # Reaching the cap is reported as an error, never as "not found".
+                maxPages: {{ $maxPages }}
+            # Each Zendesk request -> the Request item the OAS declares: the projection below, the
+            # correlation token read back out of the "Krateo reference" custom field (custom_fields, or
+            # its `fields` alias), and the end-user web page Zendesk does not return.
+            responseTransform:
+              inline: |-
+                . as $r
+                | ([($r.custom_fields // [])[], ($r.fields // [])[]]
+                   | map(select((.id | tostring) == "{{ $ref }}"))
+                   | first(.[] | .value) // null) as $ref
+                | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at"))))
+                + (if $ref == null or ($ref | tostring) == "" then {} else {krateo_reference: ($ref | tostring)} end)
+                + (if ($r.id | type) == "number" and $r.id > 0 and $r.id == ($r.id | floor)
+                   then {html_url: ({{ toJson $base }} + "/hc/requests/" + ($r.id | floor | tostring))}
+                   else {} end)
+{{- end }}

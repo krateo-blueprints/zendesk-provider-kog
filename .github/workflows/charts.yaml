@@ -1,0 +1,49 @@
+name: charts
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  charts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          # helm-unittest 1.2.1 is proven with this helm (as in installer and identity-lifecycle).
+          version: v3.19.0
+      - name: helm lint --strict every chart, stamped as the release stamps it
+        run: |
+          set -euo pipefail
+          for d in helm/*/; do
+            c=$(basename "$d"); tmp=$(mktemp -d); cp -R "$d" "$tmp/$c"
+            sed -i 's/CHART_VERSION/0.0.0/g' "$tmp/$c/Chart.yaml"; [ -f "$tmp/$c/values.yaml" ] && sed -i 's/CHART_VERSION/0.0.0/g' "$tmp/$c/values.yaml"
+            # A chart that needs values carries the minimal set in ci/render-values.yaml, and must
+            # FAIL without it: rendering nothing and exiting 0 reads exactly like a working install.
+            v=(); [ -f "$tmp/$c/ci/render-values.yaml" ] && v=(-f "$tmp/$c/ci/render-values.yaml")
+            if [ ${#v[@]} -gt 0 ] && helm template t "$tmp/$c" >/dev/null 2>&1; then
+              echo "::error::$c renders without ci/render-values.yaml: restore its fail-closed guard or drop the file"; exit 1
+            fi
+            helm lint --strict "$tmp/$c" "${v[@]}"
+            # Helm injects `global` at install, which no offline render sees: a closed schema must accept it.
+            n=$(helm template t "$tmp/$c" "${v[@]}" --set global.x=1 | grep -c '^kind:' || true)
+            [ "$n" -gt 0 ] || { echo "::error::$c rendered zero objects"; exit 1; }
+          done
+      - name: helm-unittest every chart that has tests (REQUIRED, fails without the plugin)
+        run: |
+          set -euo pipefail
+          helm plugin install https://github.com/helm-unittest/helm-unittest --version 1.2.1
+          n=0
+          for d in helm/*/; do
+            [ -d "$d/tests" ] || continue
+            c=$(basename "$d"); tmp=$(mktemp -d); cp -R "$d" "$tmp/$c"
+            sed -i 's/CHART_VERSION/0.0.0/g' "$tmp/$c/Chart.yaml"; [ -f "$tmp/$c/values.yaml" ] && sed -i 's/CHART_VERSION/0.0.0/g' "$tmp/$c/values.yaml"
+            helm unittest "$tmp/$c"; n=$((n+1))
+          done
+          [ "$n" -ge 1 ] || { echo "::error::no chart with tests found"; exit 1; }

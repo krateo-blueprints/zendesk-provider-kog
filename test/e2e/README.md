@@ -1,0 +1,90 @@
+# ZendeskRequest end-to-end, against a fake Zendesk
+
+`fake_zendesk.py` stands in for Zendesk's Requests API, `/api/v2/requests`. It serves cursor
+pagination, as Zendesk does when `page[size]` is sent, and offset pagination otherwise. It
+keeps a log of every call. Its knobs are documented at the top of the file. `cases.py` drives
+one ZendeskRequest per case against it and reads the call log, so every POST and page count
+is measured, not derived.
+
+Run it on a disposable cluster only, never on a shared one.
+
+```sh
+NS=zk-e2e
+kubectl create namespace $NS
+kubectl -n $NS create configmap fake-zendesk --from-file=fake_zendesk.py=test/e2e/fake_zendesk.py
+kubectl -n $NS apply -f test/e2e/fake.yaml
+# oasgen-provider (and its CRDs) at the version under test, then this chart. Its Chart.yaml
+# carries the CHART_VERSION placeholder, so install a stamped copy:
+tmp=$(mktemp -d) && cp -R helm/zendesk-kog "$tmp/zk" && sed -i.bak 's/CHART_VERSION/0.0.0-e2e/g' "$tmp/zk/Chart.yaml"
+helm upgrade --install zendesk-kog "$tmp/zk" -n krateo-system \
+  --set restDefinitions.request.enabled=true \
+  --set zendesk.baseUrl=http://fake-zendesk.$NS.svc.cluster.local:8080 \
+  --set-string 'restDefinitions.request.subjectPrefix=[e2e] '
+# A fake bearer for the fake server (not a credential of any real service):
+kubectl -n $NS create secret generic zendesk-request-token --from-literal=access_token=fake-token-for-fake-zendesk
+
+KC=<kubeconfig file> CTX=<context> NS=$NS python3 -I test/e2e/cases.py all
+```
+
+Each case prints one JSON line with its `checks` and `pass`, and the run exits non-zero if
+any case fails.
+
+Like Zendesk, the fake answers **415** to a `GET /api/v2/requests` whose `Accept` header is missing,
+empty or names no JSON type, before it checks the token (measured on krateo.zendesk.com; see the top
+of `fake_zendesk.py`). So every case fails against a controller that sends no `Accept`, which is the
+point: without this the suite passed while production refused every lookup. The call log records the
+`Accept` each request carried.
+
+| Case | Fake | Expected |
+|---|---|---|
+| `p1-found`, `p2-found` | the reference on page 1 / page 2 | Ready, 0 POSTs, 1 / 2 pages walked |
+| `absent-final-*` | not found; the last page ends `absent` / `null` / `present` | Ready, 1 POST, 3 pages |
+| `contradiction` | page 2 contradicts page 1 | not Ready, 0 POSTs |
+| `cap` | more pages than `listMaxPages` (install with `listMaxPages=2`) | not Ready, 0 POSTs |
+| `lost-response` | the POST is filed, then answered 500 | **exactly 1 POST**, still 1 after `LOST_HOLD` s (default 120), Ready=False `CreateOutcomeUnknown` |
+| `lost-connection` | the POST is filed, then the connection closes with no response | the same as `lost-response`, reached through a transport error |
+| `refused` | 422, and nothing stored | not Ready, at least one POST (retrying a true refusal is right), and **no copy of the request stored** |
+| `unauthorized` | 401 (an expired token), and nothing stored | as `refused`; also records which branch a 401 takes |
+| `forbidden` | 403 with no rate-limit headers, and nothing stored | as `refused`; records the AuthorizationDenied branch (oasgen-provider #783) |
+| `revoked-on-post` | the token Secret holds a revoked token; the fake 401s it on POST only; after 90 s the Secret is rotated back | retried while revoked (>= 2 rejected POSTs), never `CreateOutcomeUnknown`, nothing stored; after the rotation: Ready, exactly 1 copy, 1 accepted POST; then deletes under the **default** policy |
+| `revoked-on-all` | the same, with the token rejected on every call (what an expired token looks like) | as above, except the lookup fails first, so no POST is sent while revoked |
+| `revoked-delete` | the token stays revoked; the CR is deleted after 90 s | the delete completes under the default policy (no orphan), and nothing is stored |
+| `forbidden-delete` | 403 with no rate-limit headers, default deletion policy | `AuthorizationDenied` after exactly 1 POST, nothing stored, and the CR deletes |
+
+The token cases rotate the `zendesk-request-token` Secret between two fake values, so they also
+prove the controller picks up a rotated token. They always restore the original value.
+
+A `lost-response` or `lost-connection` CR that stays at `CreateOutcomeUnknown` is the expected
+outcome, not a failure. ZendeskRequest is correlation-only, with no `get` and no `findby`, so the
+controller cannot prove the request exists, and it does not try again (oasgen-provider #740/#747,
+0.76.0+).
+
+**Recovery.** Clear the `krateo.io/external-create-pending` annotation only after confirming that
+Zendesk holds a request carrying the CR's `krateo_reference`. The next reconcile's correlation walk
+then finds the reference and adopts the request: it exists, so nothing is POSTed. Two conditions
+make that safe:
+- **The reference identifies the request exactly.** It is a value Krateo generated and Zendesk
+  echoes back. For a kind addressed by a findby on non-unique fields, clearing the annotation can
+  create a duplicate; github-provider-kog measured that on an Issue. Do not apply this recovery
+  to such kinds.
+- **The walk must reach the request's page.** That needs `page[size]` sent on every page
+  (oasgen-provider #719). Without it Zendesk answers in offset mode, the walk sees only page one,
+  and a request beyond it is not found, so the next pass POSTs again.
+
+`FORCE_CURSOR=1` sets the fake's test-only deviation, cursor mode without `page[size]`. It
+measures the walk on a release that cannot send `page[size]`, and says nothing about real
+Zendesk.
+
+## The lost-create probe
+
+`probe_lost.py [lose|drop] [seconds]` runs one lost create on its own and records, every 10 s,
+the POSTs the fake received next to the CR's Ready reason and its `krateo.io/*` create markers.
+At the end it groups the controller's log entries for that CR by `queuedAt`, so a fresh Create
+pass is told apart from a retry inside one pass. A create resumed after an ambiguous observe
+(oasgen-provider #777) then shows as its own `queuedAt` group, not as a failed fire-once fix.
+Expected on a fixed release: 1 POST, then `CreateOutcomeUnknown`, and `external-create-failed`
+never equal to `external-create-pending`.
+
+```sh
+KC=<kubeconfig file> CTX=<context> NS=$NS python3 -I test/e2e/probe_lost.py lose 180
+```

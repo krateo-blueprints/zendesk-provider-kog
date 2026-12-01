@@ -1,0 +1,28 @@
+# zendesk-provider-kog — LLM doc index (pinned: TODO(release))
+# One line per file; regenerate the pin on release. The chart versions are each Chart.yaml `version`,
+# stamped from the release tag. Read files at the tag that matches the running build.
+docs/index.md: the map — what the KOG blueprint is + links to the whole bundle and the repo layout
+docs/overview.md: the KOG generation model, Zendesk's shape declared in the RestDefinition (envelope, custom-field correlation, cursor pagination), the request flow, trust boundary
+docs/usage.md: prerequisites, install zendesk-kog, token Secrets, zendesk-organisations, file a request, day-two ops
+docs/configuration.md: the whole values surface — zendesk target, the request RestDefinition, the zendesk-organisations chart, ESO token rotation, invariants
+docs/api.md: the RestDefinition input + generated ZendeskRequest and ZendeskRequestConfiguration CRs, the Zendesk operations called
+docs/examples.md: index of the runnable samples
+docs/release.md: how the two charts ship, PR-time checks, version pinning
+docs/log.md: curated history
+docs/ARCHITECTURE.md: the flow diagram + dispatch/correlation and credentials model
+samples/00-configurations.yaml: a ZendeskRequestConfiguration (bearer tokenRef to the end-user token Secret)
+samples/30-request.yaml: a ZendeskRequest, held until krateo_reference is set
+# Source (read at the same tag; the docs above are derived from these):
+README.md: the top-level entry point (what/install/configure/examples/docs/develop)
+helm/zendesk-kog/Chart.yaml: chart metadata, krateoSupportedVersion, sources
+helm/zendesk-kog/values.yaml: every value with its rationale in comments
+helm/zendesk-kog/values.schema.json: the typed values schema
+helm/zendesk-kog/templates/rd-request.yaml: the ZendeskRequest RestDefinition (dispatch + requestTransform, correlation observe with cursor pagination + per-item responseTransform)
+helm/zendesk-kog/templates/configmaps.yaml: embeds the OAS asset as the ConfigMap the RestDefinition points at
+helm/zendesk-kog/assets/request.yaml: the hand-curated Zendesk Requests (end-user) OpenAPI subset, bearer auth, servers[0].url = zendesk.baseUrl
+helm/zendesk-kog/tests/request_test.yaml: helm-unittest suite for the request kind
+helm/zendesk-organisations/Chart.yaml: chart metadata
+helm/zendesk-organisations/values.yaml: organisations, zendesk target and tokenRotation values with rationale
+helm/zendesk-organisations/values.schema.json: the typed values schema (closed)
+helm/zendesk-organisations/templates/organisations.yaml: per organisation the Namespace, ZendeskRequestConfiguration, ESO Webhook generator + ExternalSecret, requester Role + RoleBinding
+helm/zendesk-organisations/tests/organisations_test.yaml: helm-unittest suite for the organisations chart

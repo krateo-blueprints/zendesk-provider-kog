@@ -1,0 +1,148 @@
+openapi: 3.0.3
+info:
+  title: Zendesk Requests API - Request (KOG subset)
+  version: v2
+  description: Hand-curated OpenAPI 3.0 subset for the Zendesk Request resource (the END-USER view
+    of a ticket, /api/v2/requests), called directly by rest-dynamic-controller. The bearer token is
+    an end user's OAuth access token, so every request is filed by, and visible to, that user only;
+    the Tickets API is never called. Create is the only write - a request is a fire-once dispatch;
+    Zendesk end users cannot delete requests and may only comment on or solve them, which this
+    resource does not do.
+
+    Two shapes are described here on purpose. RequestInput is the flat CR spec; the RestDefinition's
+    requestTransform wraps it into Zendesk's {"request":{...}} envelope, maps `description` to the
+    opening comment and puts `krateo_reference` and `kind` into their custom ticket fields. Request
+    is the item AFTER the correlation observe's per-item responseTransform, which projects Zendesk's
+    request onto these properties and reads `krateo_reference` back out of `custom_fields`
+    (Zendesk Requests have no external_id).
+servers:
+- url: '{{ .Values.zendesk.baseUrl }}'
+  description: The Zendesk instance.
+security:
+- bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OAuth access token of the customer's Zendesk END USER (support contact), obtained
+        through the authorization-code grant. Never an admin, agent or client_credentials token.
+  schemas:
+    RequestInput:
+      type: object
+      required:
+      - subject
+      - description
+      properties:
+        subject:
+          type: string
+          description: Request subject line.
+        description:
+          type: string
+          minLength: 1
+          description: Problem description - sent as the request's first comment (comment.body).
+        priority:
+          type: string
+          description: Requested priority. Applied by Zendesk only when the Priority field is
+            editable by end users; otherwise Zendesk discards it.
+          enum: [low, normal, high, urgent]
+        kind:
+          type: string
+          description: Request kind, set in the "Request kind" custom field (mapped to its tag
+            value at install time). Bug for incident escalations, FeatureRequest otherwise.
+          enum: [Bug, FeatureRequest]
+          default: Bug
+        krateo_reference:
+          type: string
+          description: Correlation token - unique per request (e.g. the CR's metadata.uid). Stored in
+            the "Krateo reference" custom ticket field and used to find the request again. Changing
+            it files a NEW request. While empty the CR is held and nothing is filed.
+    Request:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Zendesk request (ticket) id.
+          readOnly: true
+        url:
+          type: string
+          description: API URL of the request.
+          readOnly: true
+        html_url:
+          type: string
+          description: The request's end-user web page (<instance>/hc/requests/<id>), for "Open in Zendesk".
+          readOnly: true
+        subject:
+          type: string
+        description:
+          type: string
+          description: First comment (read-only).
+          readOnly: true
+        status:
+          type: string
+          description: new, open, pending, hold, solved or closed.
+          readOnly: true
+        priority:
+          type: string
+          description: Current priority (agents may change it after creation).
+          readOnly: true
+        type:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          readOnly: true
+        updated_at:
+          type: string
+          readOnly: true
+        krateo_reference:
+          type: string
+          description: The correlation token echoed back from the "Krateo reference" custom field.
+    RequestPage:
+      type: object
+      description: One page of GET /api/v2/requests in cursor mode (page[size] sent).
+      properties:
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/Request'
+        meta:
+          type: object
+          properties:
+            has_more:
+              type: boolean
+            after_cursor:
+              type: string
+              nullable: true
+            before_cursor:
+              type: string
+              nullable: true
+paths:
+  /api/v2/requests:
+    post:
+      operationId: createRequest
+      summary: Create Request (as the token's end user)
+      tags:
+      - request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestInput'
+      responses:
+        '201':
+          description: Created. The body is not read - the request is observed through the list.
+    get:
+      operationId: listRequests
+      summary: List the token user's Requests (correlation lookup, cursor pagination)
+      tags:
+      - request
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPage'

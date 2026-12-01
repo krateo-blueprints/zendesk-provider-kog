@@ -1,0 +1,6 @@
+# CI only: the minimal values the chart needs to render. Without them it fails closed
+# (an empty organisations list installs nothing), and charts.yaml asserts that it does.
+organisations:
+  - name: probe
+    namespace: probe
+    tokenSecretRef: {name: probe}

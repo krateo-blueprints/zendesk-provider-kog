@@ -1,0 +1,162 @@
+suite: zendesk-kog request kind (no wrapper service)
+templates:
+  - templates/rd-request.yaml
+  - templates/configmaps.yaml
+release:
+  name: zendesk-kog
+  namespace: krateo-system
+tests:
+  - it: fails closed at defaults, which name no Zendesk instance
+    template: templates/rd-request.yaml
+    asserts:
+      - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: fails closed when its only definition is turned off (it would install nothing)
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: false
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - failedTemplate: {errorPattern: "would install nothing"}
+
+  - it: the OAS points rest-dynamic-controller at the Zendesk instance itself
+    template: templates/configmaps.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - hasDocuments: {count: 1}
+      - matchRegex:
+          path: data["request.yaml"]
+          pattern: "servers:\\n- url: 'https://krateo.zendesk.com'"
+      - matchRegex:
+          path: data["request.yaml"]
+          pattern: "\\n  /api/v2/requests:\\n"
+      - notMatchRegex:
+          path: data["request.yaml"]
+          pattern: "svc.cluster.local|plugin"
+
+  - it: dispatch and correlation address the Requests API, paged on has_more with a cap
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - equal: {path: spec.resource.kind, value: ZendeskRequest}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: dispatch}
+      - equal: {path: "spec.resource.verbsDescription[0].path", value: /api/v2/requests}
+      - equal:
+          path: spec.resource.verbsDescription[0].correlation
+          value:
+            fromSpec: krateo_reference
+            echoedAt: .krateo_reference
+            observe:
+              method: GET
+              path: /api/v2/requests
+              itemsPath: requests
+              queries:
+                - {name: "page[size]", value: "100"}
+              pagination:
+                type: continuationToken
+                continuationToken:
+                  request: {tokenIn: query, tokenPath: "page[after]"}
+                  response: {tokenIn: body, tokenPath: meta.after_cursor, hasMorePath: meta.has_more}
+                  maxPages: 50
+              responseTransform:
+                inline: |-
+                  . as $r
+                  | ([($r.custom_fields // [])[], ($r.fields // [])[]]
+                     | map(select((.id | tostring) == "31750115749148"))
+                     | first(.[] | .value) // null) as $ref
+                  | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at"))))
+                  + (if $ref == null or ($ref | tostring) == "" then {} else {krateo_reference: ($ref | tostring)} end)
+                  + (if ($r.id | type) == "number" and $r.id > 0 and $r.id == ($r.id | floor)
+                     then {html_url: ("https://krateo.zendesk.com" + "/hc/requests/" + ($r.id | floor | tostring))}
+                     else {} end)
+
+  - it: the request envelope carries the install-time ids, tags, prefix and form
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.referenceFieldId: 111
+      restDefinitions.request.requestKind: {fieldId: 222, values: {bug: b_tag, feature: f_tag}}
+      restDefinitions.request.subjectPrefix: "[e2e] "
+      restDefinitions.request.ticketFormId: 333
+    asserts:
+      - equal:
+          path: spec.resource.verbsDescription[0].requestTransform.inline
+          value: |-
+            {request: (
+              {
+                comment: {body: .description},
+                custom_fields: [
+                  {id: 111, value: .krateo_reference},
+                  {id: 222, value: ({"Bug":"b_tag","FeatureRequest":"f_tag"}[.kind // "Bug"])}
+                ]
+              }
+              + (if (.subject // "") != "" then {subject: ("[e2e] " + .subject)} else {} end)
+              + (if (.priority // "") != "" then {priority: .priority} else {} end)
+              + {ticket_form_id: 333}
+            )}
+
+  - it: a null ticket form sends no ticket_form_id
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.ticketFormId: null
+    asserts:
+      - matchRegex: {path: "spec.resource.verbsDescription[0].requestTransform.inline", pattern: "\\+ \\{\\}\\n\\)\\}$"}
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].requestTransform.inline", pattern: ticket_form_id}
+
+  - it: a prefix with quotes is JSON-escaped, never spliced into the program
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.subjectPrefix: 'a"b '
+    asserts:
+      - matchRegex: {path: "spec.resource.verbsDescription[0].requestTransform.inline", pattern: 'subject: \("a\\"b " \+ \.subject\)'}
+
+  - it: listMaxPages is the walk's cap
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.listMaxPages: 7
+    asserts:
+      - equal: {path: "spec.resource.verbsDescription[0].correlation.observe.pagination.continuationToken.maxPages", value: 7}
+
+  - it: refuses to render without the instance URL
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+    asserts:
+      - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: refuses an instance URL with a path or trailing slash
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com/
+    asserts:
+      - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: refuses a missing reference field
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.referenceFieldId: 0
+    asserts:
+      - failedTemplate: {errorPattern: "referenceFieldId"}
+
+  - it: refuses a partial request-kind mapping
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.requestKind.values.feature: ""
+    asserts:
+      - failedTemplate: {errorPattern: "values.bug and .feature are both required"}

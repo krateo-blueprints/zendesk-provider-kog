@@ -1,0 +1,235 @@
+suite: zendesk organisations
+templates:
+  - templates/organisations.yaml
+release:
+  name: zendesk-organisations
+  namespace: krateo-system
+tests:
+  - it: fails closed at defaults (an empty list would install nothing and report success)
+    asserts:
+      - failedTemplate: {errorPattern: "organisations is empty"}
+
+  - it: one organisation with its namespace and requesters
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, createNamespace: true, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [admins]}
+    asserts:
+      - hasDocuments: {count: 4}
+      - containsDocument: {apiVersion: v1, kind: Namespace, name: zendesk-krateo}
+        documentIndex: 0
+      - equal:
+          path: metadata.annotations["helm.sh/resource-policy"]
+          value: keep
+        documentIndex: 0
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestConfiguration, name: krateo, namespace: zendesk-krateo}
+        documentIndex: 1
+      - equal:
+          path: spec.authentication.bearer.tokenRef
+          value: {name: zendesk-request-token, namespace: zendesk-krateo, key: access_token}
+        documentIndex: 1
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests], verbs: [get, list, watch, create]}
+        documentIndex: 2
+      - equal: {path: subjects, value: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: admins}]}
+        documentIndex: 3
+
+  - it: the token is referenced, never embedded, and only in the organisation's own namespace
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk, key: token}}
+    asserts:
+      - hasDocuments: {count: 1}
+      - isKind: {of: ZendeskRequestConfiguration}
+      - equal: {path: spec.authentication.bearer.tokenRef, value: {name: acme-zendesk, namespace: tenant-acme, key: token}}
+      - notExists: {path: data}
+      - notExists: {path: stringData}
+
+  - it: no namespace and no RBAC unless asked (a tenant namespace exists and has its own grants)
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}}
+    asserts:
+      - hasDocuments: {count: 1}
+
+  - it: a custom resourceGroup and version follow zendesk-kog's
+    set:
+      resourceGroup: zd.example.com
+      configurationVersion: v1alpha2
+      organisations:
+        - {name: o, namespace: org-ns, tokenSecretRef: {name: t}, requesterGroups: [g]}
+    asserts:
+      - containsDocument: {apiVersion: zd.example.com/v1alpha2, kind: ZendeskRequestConfiguration, name: o, namespace: org-ns}
+        documentIndex: 0
+      - equal: {path: "rules[1].apiGroups", value: [zd.example.com]}
+        documentIndex: 1
+
+  - it: an entry without its token Secret fails, naming it
+    set:
+      organisations: [{name: krateo, namespace: zendesk-krateo}]
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[0\\].tokenSecretRef.name is required"}
+
+  - it: a name that is not a DNS-1123 label fails
+    set:
+      organisations: [{name: Krateo_Org, namespace: zendesk-krateo, tokenSecretRef: {name: t}}]
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[0\\].name"}
+
+  - it: a bad namespace fails
+    set:
+      organisations: [{name: krateo, namespace: "Not Valid", tokenSecretRef: {name: t}}]
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[0\\].namespace"}
+
+  - it: the same organisation twice fails
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: t}}
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: u}}
+    asserts:
+      - failedTemplate: {errorPattern: "listed twice"}
+
+  - it: two organisations render two Configurations
+    set:
+      organisations:
+        - {name: a, namespace: tenant-a, tokenSecretRef: {name: t}}
+        - {name: b, namespace: tenant-b, tokenSecretRef: {name: t}}
+    asserts:
+      - hasDocuments: {count: 2}
+
+  - it: no External Secrets object unless an organisation asks for rotation
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}}
+    asserts:
+      - hasDocuments: {count: 1}
+      - isKind: {of: ZendeskRequestConfiguration}
+
+  - it: rotation renders an ESO Webhook generator and an ExternalSecret that merge into the admin's Secret
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token, key: token}, tokenRotation: true, oauthClientId: krateo-cmp-e2e-public}
+    asserts:
+      - hasDocuments: {count: 3}
+      - containsDocument: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Webhook, name: zendesk-token-refresh-krateo, namespace: zendesk-krateo}
+        documentIndex: 1
+      - equal: {path: spec.method, value: POST}
+        documentIndex: 1
+      - equal: {path: spec.url, value: "https://krateo.zendesk.com/oauth/tokens"}
+        documentIndex: 1
+      - equal:
+          path: spec.body
+          value: '{"grant_type":"refresh_token","refresh_token":"{{ .token.refresh_token }}","client_id":"krateo-cmp-e2e-public","expires_in":172800,"refresh_token_expires_in":2592000}'
+        documentIndex: 1
+      - equal: {path: spec.secrets, value: [{name: token, secretRef: {name: zendesk-request-token}}]}
+        documentIndex: 1
+      - notMatchRegex: {path: spec.body, pattern: client_secret}
+        documentIndex: 1
+      - containsDocument: {apiVersion: external-secrets.io/v1, kind: ExternalSecret, name: zendesk-token-rotation-krateo, namespace: zendesk-krateo}
+        documentIndex: 2
+      - equal: {path: spec.refreshInterval, value: 24h}
+        documentIndex: 2
+      - equal:
+          path: spec.target
+          value:
+            name: zendesk-request-token
+            creationPolicy: Merge
+            deletionPolicy: Retain
+            template:
+              mergePolicy: Replace
+              data:
+                token: "{{ .access_token }}"
+                refresh_token: "{{ .refresh_token }}"
+        documentIndex: 2
+      - equal:
+          path: spec.dataFrom
+          value: [{sourceRef: {generatorRef: {apiVersion: generators.external-secrets.io/v1alpha1, kind: Webhook, name: zendesk-token-refresh-krateo}}}]
+        documentIndex: 2
+
+  - it: the access token goes under the configuration's key (default access_token)
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
+    asserts:
+      - equal: {path: 'spec.target.template.data.access_token', value: "{{ .access_token }}"}
+        documentIndex: 2
+
+  - it: custom lifetimes and interval reach the generator and the ExternalSecret
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      tokenRotation: {refreshInterval: 20m, accessTokenExpiresIn: 3600, refreshTokenExpiresIn: 604800}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
+    asserts:
+      - matchRegex: {path: spec.body, pattern: '"expires_in":3600,"refresh_token_expires_in":604800\}$'}
+        documentIndex: 1
+      - equal: {path: spec.refreshInterval, value: 20m}
+        documentIndex: 2
+
+  - it: rotation refuses to render without the instance URL
+    set:
+      zendesk: {}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
+    asserts:
+      - failedTemplate: {errorPattern: "needs zendesk.baseUrl"}
+
+  - it: rotation refuses an instance URL with a path
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com/api/v2"}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
+    asserts:
+      - failedTemplate: {errorPattern: "needs zendesk.baseUrl"}
+
+  - it: rotation refuses to render without the OAuth client id
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true}
+    asserts:
+      - failedTemplate: {errorPattern: "needs organisations\\[0\\].oauthClientId"}
+
+  - it: an interval longer than half the access token's life is refused
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      tokenRotation: {refreshInterval: 25h}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
+    asserts:
+      - failedTemplate: {errorPattern: "more than half of the 172800s access token"}
+
+  - it: a refresh lifetime shorter than the access lifetime is refused
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      tokenRotation: {accessTokenExpiresIn: 172800, refreshTokenExpiresIn: 100000}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
+    asserts:
+      - failedTemplate: {}
+
+  - it: each organisation refreshes with its own OAuth client (one client per customer)
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: acme-public}
+        - {name: globex, namespace: tenant-globex, tokenSecretRef: {name: globex-zendesk}, tokenRotation: true, oauthClientId: globex-public}
+    asserts:
+      - matchRegex: {path: spec.body, pattern: '"client_id":"acme-public"'}
+        documentIndex: 1
+      - matchRegex: {path: spec.body, pattern: '"client_id":"globex-public"'}
+        documentIndex: 4
+
+  - it: the chart-level client of 0.3.1 is refused rather than silently ignored
+    set:
+      zendesk: {baseUrl: "https://krateo.zendesk.com", oauthClientId: c}
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}}
+    asserts:
+      - failedTemplate: {}
