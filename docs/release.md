@@ -16,22 +16,29 @@ Two Helm charts ship from this repo as OCI artifacts:
 
 No image is built: the charts contain only Kubernetes manifests.
 
-## The charts (`release-tag.yaml`)
+## The charts (`release-oci.yaml`)
 
 `version` and `appVersion` in each `Chart.yaml` are the literal placeholder
 `CHART_VERSION`; nothing is hand-maintained. Pushing a **bare-semver** tag (`0.3.0`, never
-`v0.3.0`) runs `.github/workflows/release-tag.yaml`, which:
+`v0.3.0`) runs `.github/workflows/release-oci.yaml`, which:
 
-1. checks that every chart lives at `helm/<chart-name>/` and that its `name` matches the
-   directory;
-2. selects the charts to publish: those changed under `helm/` since the previous semver
-   tag, or every chart when there is no previous tag or a change outside `helm/`;
-3. stamps `CHART_VERSION` from the tag and adds the provenance annotations
-   `org.opencontainers.image.revision`, `.source`, `.version` and `.ref.name`;
-4. packages and pushes each chart to `oci://ghcr.io/<owner>/charts`;
-5. warns (without failing) when a pushed chart is not anonymously pullable.
+1. checks that the commit has a successful `charts.yaml` run;
+2. calls the shared `release-oci` workflow, which checks the version is a plain `X.Y.Z`,
+   checks that every image the charts reference exists, stamps `CHART_VERSION` from the tag,
+   adds the provenance annotations (`org.opencontainers.image.revision`, `.source`,
+   `.version` and `.ref.name`) and packages every chart under `helm/`;
+3. pushes each package to `oci://ghcr.io/krateo-blueprints/charts`. A version already
+   published with identical contents is skipped; one published with different contents is
+   refused;
+4. reads every pushed chart back anonymously, and fails if its visibility does not match the
+   repository's (both packages must be public);
+5. checks that the packages are exactly `zendesk-kog` and `zendesk-organisations` at the tag
+   version.
 
-A tag that changes no chart fails. The same tag runs `release-notes.yaml`, the shared
+Both charts are published at every tag, so they carry the same version. The charts are not
+in the Marketplace index (`index_channel: none`). A manual run of the workflow is a
+rehearsal: the dispatch needs a `chart_version` and `dry_run` defaults to true, which builds
+and checks everything and pushes nothing. The same tag runs `release-notes.yaml`, the shared
 release-notes workflow.
 
 `helm/zendesk-kog/Chart.yaml` records `krateoSupportedVersion: ">= 2.5.1"`.
@@ -51,6 +58,6 @@ release-notes workflow.
 
 ## Version pinning downstream
 
-Install each chart with an explicit `--version` ([usage](./usage.md)). Because only changed
-charts are published, `zendesk-kog` and `zendesk-organisations` can sit at different
-versions.
+Install each chart with an explicit `--version` ([usage](./usage.md)). Both charts are
+published at every tag, so `zendesk-kog` and `zendesk-organisations` share one version per
+release; versions published before this change may differ between the two.
