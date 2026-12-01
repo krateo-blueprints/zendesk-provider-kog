@@ -136,8 +136,9 @@ The full documentation bundle follows the Krateo Documentation Standard:
   `CHART_VERSION` placeholders. `.github/workflows/charts.yaml` runs
   `helm lint --strict`, a `helm template` with a `global` value, and helm-unittest
   (`helm/*/tests/`) on every PR and push to `main`.
-- **Release.** A bare-semver tag runs `release-tag.yaml`, which stamps the placeholders
-  and pushes the changed charts to `oci://ghcr.io/krateo-blueprints/charts/<chart>`.
+- **Release.** A bare-semver tag runs `release-oci.yaml`, which calls the shared `release-oci`
+  workflow: it stamps the placeholders and pushes both charts to
+  `oci://ghcr.io/krateo-blueprints/charts/<chart>`.
 - **CI.** `lint.yaml` runs the shared docs-standard linter, `security.yml` the shared
   security workflow, `preflight-refs.yaml` resolves every chart and image reference
   against its registry.
