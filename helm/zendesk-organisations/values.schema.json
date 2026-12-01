@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "organisations": {
+      "type": "array",
+      "description": "One ZendeskRequestConfiguration per entry. Empty renders nothing. An incomplete entry fails rendering with a message naming it (no schema `required`, so an empty list never blocks an umbrella render).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The Configuration's name, a DNS-1123 label."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "The organisation's namespace, where its requests live."
+          },
+          "createNamespace": {
+            "type": "boolean",
+            "description": "Render the namespace (kept on uninstall). Default false."
+          },
+          "tokenSecretRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The Secret, in the organisation's namespace, holding its end-user Zendesk access token. Created by an administrator; the chart only names it.",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "Default access_token."
+              }
+            }
+          },
+          "requesterGroups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Groups granted zendeskrequests get/list/watch/create and zendeskrequestconfigurations get/list in the namespace."
+          },
+          "tokenRotation": {
+            "type": "boolean",
+            "description": "Rotate this organisation's token with External Secrets Operator (needs zendesk.baseUrl, this entry's oauthClientId and the Secret label external-secrets.io/type=webhook). Default false."
+          },
+          "oauthClientId": {
+            "type": "string",
+            "description": "Identifier of the public OAuth client this organisation's token was authorized with (one client per customer; no secret exists or is used). Required with tokenRotation."
+          }
+        }
+      }
+    },
+    "zendesk": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Zendesk instance; used by token rotation only. The OAuth client is per organisation (organisations[].oauthClientId).",
+      "properties": {
+        "baseUrl": {
+          "type": "string",
+          "description": "Instance URL, https, no path."
+        }
+      }
+    },
+    "tokenRotation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Schedule and lifetimes of the External Secrets Operator token rotation.",
+      "properties": {
+        "refreshInterval": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(s|m|h)$",
+          "description": "At most half of accessTokenExpiresIn."
+        },
+        "accessTokenExpiresIn": {
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 172800
+        },
+        "refreshTokenExpiresIn": {
+          "type": "integer",
+          "minimum": 604800,
+          "maximum": 7776000
+        }
+      }
+    },
+    "resourceGroup": {
+      "type": "string",
+      "description": "zendesk-kog's resourceGroup."
+    },
+    "configurationVersion": {
+      "type": "string",
+      "description": "The served ZendeskRequestConfiguration version."
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# ZendeskRequest: a support request filed AS the customer's end user (their
+# support contact) through the Zendesk Requests API. Requires the chart values
+#   restDefinitions.request.enabled=true
+#   (referenceFieldId, ticketFormId and requestKind default to the "Krateo
+#    reference" field, the "Krateo PlatformOps Request" form and the "Request
+#    kind" field on krateo.zendesk.com)
+#   zendesk.baseUrl=https://<subdomain>.zendesk.com
+# and the ZendeskRequestConfiguration in 00-configurations.yaml.
+#
+# Namespace assumed: krateo-system (adjust to your install namespace).
+---
+apiVersion: zendesk.ogen.krateo.io/v2
+kind: ZendeskRequest
+metadata:
+  name: cluster-unreachable
+  namespace: krateo-system
+spec:
+  configurationRef:
+    name: zendesk-end-user
+    namespace: krateo-system
+  subject: "Cluster prod-eu-1 unreachable"
+  description: "The API server of prod-eu-1 times out since 09:40 UTC."
+  priority: high
+  kind: Bug            # Bug (default) | FeatureRequest -> "Request kind" field
+  # Correlation token, unique per request. Recommended: the CR's own
+  # metadata.uid - create the CR with this field empty (it is HELD, nothing is
+  # filed), then patch it to the uid the API server assigned. Any other value
+  # unique per request (e.g. a client-generated UUID) works too. Changing it
+  # later files a NEW request.
+  krateo_reference: ""

@@ -1,0 +1,16 @@
+{{- /*
+The ConfigMap embedding the request kind's hand-curated OAS subset (assets/request.yaml). The asset
+is run through `tpl` so servers[0].url resolves to zendesk.baseUrl at install time:
+rest-dynamic-controller calls Zendesk directly.
+*/ -}}
+{{- if .Values.restDefinitions.request.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-request
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+data:
+  request.yaml: |
+{{ tpl (.Files.Get "assets/request.yaml") . | indent 4 }}
+{{- end }}

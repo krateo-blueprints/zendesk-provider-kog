@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Drive the zendesk-kog plugin-free e2e cases against the fake Zendesk. Fake values only.
+
+Usage: cases.py <case>... | all     (env: KC kubeconfig file, CTX its context, NS the fake's namespace)
+See README.md in this directory for the setup.
+Each case: reset the fake, apply one ZendeskRequest, wait until it settles, then read the fake's
+call log. Page-request counts are MEASURED from that log, never derived.
+"""
+import json, os, subprocess, sys, time, urllib.request as U
+
+KC, CTX, NS = os.environ["KC"], os.environ["CTX"], os.environ["NS"]
+# FORCE_CURSOR=1: the fake's TEST-ONLY deviation (cursor mode without page[size]). Used to measure the
+# controller's walk on a release that cannot send page[size]; such results say nothing about Zendesk.
+FORCE = os.environ.get("FORCE_CURSOR") == "1"
+PORT = 18080
+GROUP = "zendesk.ogen.krateo.io"
+
+
+def k(*args, inp=None, check=True):
+    r = subprocess.run(["kubectl", "--kubeconfig", KC, "--context", CTX, *args],
+                       input=inp, capture_output=True, text=True)
+    if check and r.returncode:
+        raise SystemExit(f"kubectl {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def admin(method, path, body=None):
+    req = U.Request(f"http://127.0.0.1:{PORT}{path}", method=method,
+                    data=json.dumps(body).encode() if body is not None else None,
+                    headers={"Content-Type": "application/json"})
+    with U.urlopen(req, timeout=10) as r:
+        return json.load(r)
+
+
+def cr(name, token, orphan=True, **spec):
+    # deletion-policy orphan: a ZendeskRequest's Delete never calls Zendesk, so orphan states what
+    # deletion does, and it lets a CR held at CreateOutcomeUnknown be deleted between cases (the
+    # create-recovery gate otherwise blocks its Delete too; oasgen-provider #740). The token cases
+    # run WITHOUT it, because deletability under the default policy is what they measure.
+    meta = {"name": name, "namespace": NS}
+    if orphan:
+        meta["annotations"] = {"krateo.io/deletion-policy": "orphan"}
+    body = {"apiVersion": f"{GROUP}/v2", "kind": "ZendeskRequest",
+            "metadata": meta,
+            "spec": {"configurationRef": {"name": "e2e", "namespace": NS},
+                     "subject": f"e2e {name}", "description": f"filed by case {name}",
+                     "krateo_reference": token, **spec}}
+    k("apply", "-f", "-", inp=json.dumps(body))
+
+
+def conds(name):
+    o = json.loads(k("-n", NS, "get", f"zendeskrequests.{GROUP}", name, "-o", "json"))
+    return o, {c["type"]: c for c in (o.get("status") or {}).get("conditions", [])}
+
+
+def settle(name, want_ready, timeout=240):
+    """Wait for Ready=True (want_ready) or for a non-Ready state that has stopped changing."""
+    t0, last, stable = time.time(), None, 0
+    while time.time() - t0 < timeout:
+        o, c = conds(name)
+        ready = c.get("Ready", {})
+        sig = (ready.get("status"), ready.get("reason"), ready.get("message"),
+               (c.get("Synced") or {}).get("message"))
+        if want_ready and ready.get("status") == "True":
+            return o, c
+        stable = stable + 1 if sig == last else 0
+        last = sig
+        if not want_ready and stable >= 6 and time.time() - t0 > 90:
+            return o, c
+        time.sleep(5)
+    return conds(name)
+
+
+def calls():
+    log = admin("GET", "/_admin/log")
+    gets = [e for e in log if e["method"] == "GET"]
+    posts = [e for e in log if e["method"] == "POST"]
+    return log, gets, posts
+
+
+def first_walk_pages(gets):
+    """Pages in the FIRST walk: requests up to and including the first one without page[after]
+    that is followed by another without page[after] (a new walk starts at page 1)."""
+    n = 0
+    for i, e in enumerate(gets):
+        if i and "page[after]" not in e["query"]:
+            break
+        n += 1
+    return n
+
+
+CASES = {
+    # name: (reset config, token, expect_ready, expect_posts, expect_first_walk_pages)
+    "p1-found":        ({"fill": 250, "refs": {"5": "tok-p1"}}, "tok-p1", True, 0, 1),
+    "p2-found":        ({"fill": 250, "refs": {"150": "tok-p2"}}, "tok-p2", True, 0, 2),
+    "absent-final-absent":  ({"fill": 250, "final": "absent"}, "tok-new-a", True, 1, 3),
+    "absent-final-null":    ({"fill": 250, "final": "null"}, "tok-new-n", True, 1, 3),
+    "absent-final-present": ({"fill": 250, "final": "present"}, "tok-new-p", True, 1, 3),
+    "contradiction":   ({"fill": 250, "contradict_at_page": 2}, "tok-contra", False, 0, 2),
+    "cap":             ({"fill": 250}, "tok-cap", False, 0, None),   # run with listMaxPages=2
+    # Fire-once: Zendesk files the request but the response is lost (500). The controller must not
+    # POST again: exactly one POST, then Ready=False, reason CreateOutcomeUnknown (oasgen-provider
+    # 0.76.0+, #747). Held LOST_HOLD seconds after settling, so a late retry is counted too.
+    "lost-response":   ({"fill": 250, "lose_post_response": 500}, "tok-lost", False, 1, None),
+    # The same, as a transport error: stored, then the connection closes with no status line.
+    "lost-connection": ({"fill": 250, "drop_post_connection": True}, "tok-drop", False, 1, None),
+    # A true refusal: 422 and NOTHING stored. Retrying is right (oasgen-provider's
+    # CreateNotCommitted branch); the assertion is that no copy of the request exists anywhere,
+    # whatever the number of POSTs (want_posts None = at least one).
+    "refused":         ({"fill": 250, "refuse_post": 422}, "tok-refused", False, None, None),
+    # The same with 401, an expired or revoked end-user token: Zendesk did nothing. Measured to
+    # show which branch a 401 takes (oasgen-provider classifies only 400/422 as refused).
+    "unauthorized":    ({"fill": 250, "refuse_post": 401}, "tok-unauth", False, None, None),
+    # 403, no rate-limit headers: a permanent denial (oasgen-provider #783 classifies it as
+    # AuthorizationDenied, no retry). 401 is a rotation in flight, a different branch.
+    "forbidden":       ({"fill": 250, "refuse_post": 403}, "tok-forbid", False, None, None),
+}
+
+# Seconds the lost-response case keeps counting POSTs after the CR has settled.
+LOST_HOLD = int(os.environ.get("LOST_HOLD", "120"))
+
+
+def run(name):
+    cfg, token, want_ready, want_posts, want_pages = CASES[name]
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    admin("POST", "/_admin/reset", {**cfg, "force_cursor": FORCE})
+    cr(name, token)
+    o, c = settle(name, want_ready)
+    lost = cfg.get("lose_post_response") or cfg.get("drop_post_connection")
+    if lost:
+        time.sleep(LOST_HOLD)
+        o, c = conds(name)
+    log, gets, posts = calls()
+    ready = c.get("Ready", {})
+    res = {
+        "case": name, "force_cursor": FORCE, "ready": ready.get("status"), "reason": ready.get("reason"),
+        "message": (ready.get("message") or "")[:300],
+        "gets": len(gets), "posts": len(posts), "first_walk_pages": first_walk_pages(gets),
+        "page_size_on_every_get": all(e["query"].get("page[size]") == ["100"] for e in gets),
+        "bearer_on_every_call": all(e["bearer"] for e in log),
+        "post_bodies": [e.get("body") for e in posts],
+        "synced": {kk: (c.get("Synced") or {}).get(kk) for kk in ("status", "reason", "message")},
+        "post_codes_note": "fake answers 422 to any body without request.comment.body",
+        "status": {kk: v for kk, v in (o.get("status") or {}).items() if kk != "conditions"},
+        "annotations": {kk: v for kk, v in o["metadata"].get("annotations", {}).items()
+                        if kk.startswith("krateo.io/dispatch")},
+    }
+    checks = {
+        "ready": (ready.get("status") == "True") == want_ready,
+        "posts": len(posts) >= 1 if want_posts is None else len(posts) == want_posts,
+        "pages": want_pages is None or res["first_walk_pages"] == want_pages,
+        "page_size": res["page_size_on_every_get"],
+        "bearer": res["bearer_on_every_call"],
+    }
+    if want_posts and posts:
+        b = (posts[0].get("body") or {}).get("request") or {}
+        refs = [f for f in b.get("custom_fields", []) if f.get("id") == 31750115749148]
+        checks["envelope"] = bool(refs) and refs[0].get("value") == token and b.get("subject", "").startswith("[e2e] ")
+    if want_posts and not posts:
+        checks["envelope"] = False
+    if cfg.get("refuse_post"):
+        stored = admin("GET", "/_admin/store")
+        items = stored if isinstance(stored, list) else stored.get("items", [])
+        checks["nothing_stored"] = not any(any(f.get("value") == token for f in i.get("custom_fields", [])) for i in items)
+    if lost:
+        checks["outcome_unknown"] = ready.get("reason") == "CreateOutcomeUnknown"
+    if want_ready:
+        checks["html_url"] = str(res["status"].get("html_url", "")).endswith(f"/hc/requests/{res['status'].get('id')}")
+    res["checks"] = checks
+    res["pass"] = all(checks.values())
+    print(json.dumps(res))
+    return res["pass"]
+
+
+# ---- token cases: a revoked end-user token, recovered by rotating the token Secret ----
+TOKEN_OK = "fake-token-for-fake-zendesk"     # what install.sh puts in the Secret
+TOKEN_REVOKED = "fake-token-revoked-e2e"     # the fake answers 401 to this one
+TOKEN_HOLD = int(os.environ.get("TOKEN_HOLD", "90"))
+
+
+def set_token(value):
+    k("-n", NS, "apply", "-f", "-", inp=json.dumps({
+        "apiVersion": "v1", "kind": "Secret", "metadata": {"name": "zendesk-request-token", "namespace": NS},
+        "type": "Opaque", "stringData": {"access_token": value}}))
+
+
+def stored_copies(token):
+    stored = admin("GET", "/_admin/store")
+    items = stored if isinstance(stored, list) else stored.get("items", [])
+    return sum(any(f.get("value") == token for f in i.get("custom_fields", [])) for i in items)
+
+
+def delete_default_policy(name, timeout=90):
+    """Delete with the DEFAULT deletion policy (no orphan) and time it. Must finish."""
+    t0 = time.time()
+    r = subprocess.run(["kubectl", "--kubeconfig", KC, "--context", CTX, "-n", NS, "delete",
+                        f"zendeskrequests.{GROUP}", name, "--wait=true", f"--timeout={timeout}s"],
+                       capture_output=True, text=True)
+    gone = "NotFound" in subprocess.run(["kubectl", "--kubeconfig", KC, "--context", CTX, "-n", NS, "get",
+                                         f"zendeskrequests.{GROUP}", name], capture_output=True, text=True).stderr
+    return {"deleted": r.returncode == 0 and gone, "seconds": round(time.time() - t0, 1)}
+
+
+def split_posts(log):
+    posts = [e for e in log if e["method"] == "POST" and e["path"] == "/api/v2/requests"]
+    return [e for e in posts if e.get("revoked")], [e for e in posts if not e.get("revoked")]
+
+
+def token_case(name):
+    """revoked-on-post / revoked-on-all: the token lapses, then is rotated back.
+    revoked-delete: the token stays revoked and the CR is deleted mid-failure."""
+    on = "all" if name == "revoked-on-all" else "post"
+    token = f"tok-{name}"
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    set_token(TOKEN_REVOKED)
+    try:
+        admin("POST", "/_admin/reset", {"fill": 250, "force_cursor": FORCE,
+                                        "revoked_bearer": TOKEN_REVOKED, "revoked_on": on})
+        cr(name, token, orphan=False)
+        time.sleep(TOKEN_HOLD)
+        _, c = conds(name)
+        ready = c.get("Ready", {})
+        rejected, accepted = split_posts(admin("GET", "/_admin/log"))
+        during = {"ready": ready.get("status"), "reason": ready.get("reason"),
+                  "message": (ready.get("message") or "")[:300], "rejected_posts": len(rejected),
+                  "accepted_posts": len(accepted), "stored": stored_copies(token)}
+        checks = {"not_ready_during": ready.get("status") != "True",
+                  "not_held_unknown": ready.get("reason") != "CreateOutcomeUnknown",
+                  "nothing_stored_during": during["stored"] == 0,
+                  # on post: the create is retried (#793); on all: the lookup fails first, so no create
+                  "attempts": len(rejected) >= 2 if on == "post" else len(rejected) == 0}
+        res = {"case": name, "revoked_on": on, "during": during}
+        if name == "revoked-delete":
+            res["delete"] = delete_default_policy(name)
+            checks["deletable_while_failing"] = res["delete"]["deleted"]
+            checks["nothing_stored_after"] = stored_copies(token) == 0
+        else:
+            set_token(TOKEN_OK)
+            t0 = time.time()
+            o, c = settle(name, True, timeout=300)
+            ready = c.get("Ready", {})
+            rejected2, accepted2 = split_posts(admin("GET", "/_admin/log"))
+            res["after_rotation"] = {"ready": ready.get("status"), "reason": ready.get("reason"),
+                                     "seconds_to_ready": round(time.time() - t0, 1),
+                                     "accepted_posts": len(accepted2), "stored": stored_copies(token)}
+            checks["ready_after_rotation"] = ready.get("status") == "True"
+            checks["exactly_one_copy"] = res["after_rotation"]["stored"] == 1
+            checks["one_accepted_post"] = len(accepted2) == 1
+            res["delete"] = delete_default_policy(name)
+            checks["deletable"] = res["delete"]["deleted"]
+    finally:
+        set_token(TOKEN_OK)
+    res["checks"] = checks
+    res["pass"] = all(checks.values())
+    print(json.dumps(res))
+    return res["pass"]
+
+
+def forbidden_delete(name):
+    """403 (no rate-limit headers) with the default deletion policy: AuthorizationDenied after one
+    POST, no retry, and the CR deletes."""
+    token = "tok-forbidden-delete"
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    admin("POST", "/_admin/reset", {"fill": 250, "force_cursor": FORCE, "refuse_post": 403})
+    cr(name, token, orphan=False)
+    _, c = settle(name, False)
+    time.sleep(TOKEN_HOLD)
+    _, c = conds(name)
+    ready = c.get("Ready", {})
+    _, gets, posts = calls()
+    res = {"case": name, "ready": ready.get("status"), "reason": ready.get("reason"),
+           "message": (ready.get("message") or "")[:300], "posts": len(posts),
+           "stored": stored_copies(token)}
+    res["delete"] = delete_default_policy(name)
+    checks = {"authorization_denied": ready.get("reason") == "AuthorizationDenied",
+              "one_post": len(posts) == 1, "nothing_stored": res["stored"] == 0,
+              "deletable": res["delete"]["deleted"]}
+    res["checks"] = checks
+    res["pass"] = all(checks.values())
+    print(json.dumps(res))
+    return res["pass"]
+
+
+def refused_trace(name):
+    """422, nothing stored, held a FIXED 150 s: POST times from the fake, and the CR's
+    resourceVersion sampled every 2 s, so a re-enqueue between bursts can be tied to a status write.
+    A burst boundary is a gap SHORTER than the previous one (the backoff doubles 1,2,4,8,16 s).
+    That rule cannot see a restart from a CAPPED backoff (equal gaps): fine for this 150 s hold, as
+    the cap (MAX_ERROR_RETRY_INTERVAL, 90 s) is not reached; re-check it before using a longer hold."""
+    token = "tok-refused-trace"
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    admin("POST", "/_admin/reset", {"fill": 250, "force_cursor": FORCE, "refuse_post": 422})
+    cr(name, token)
+    t0, rvs = time.time(), []
+    while time.time() - t0 < 150:
+        o = json.loads(k("-n", NS, "get", f"zendeskrequests.{GROUP}", name, "-o", "json", check=False) or "{}")
+        rv = (o.get("metadata") or {}).get("resourceVersion")
+        if rv and (not rvs or rvs[-1][1] != rv):
+            rvs.append((round(time.time() - t0, 1), rv))
+        time.sleep(2)
+    posts = [e["t"] - t0 for e in admin("GET", "/_admin/log") if e["method"] == "POST" and "t" in e]
+    gaps = [round(b - a, 1) for a, b in zip(posts, posts[1:])]
+    bursts = 1 + sum(1 for g0, g1 in zip(gaps, gaps[1:]) if g1 < g0 * 0.75) if posts else 0
+    res = {"case": name, "posts": len(posts), "bursts": bursts, "post_times": [round(p, 1) for p in posts],
+           "gaps": gaps, "rv_changes": rvs, "stored": stored_copies(token)}
+    res["checks"] = {"nothing_stored": res["stored"] == 0}
+    res["pass"] = all(res["checks"].values())
+    print(json.dumps(res))
+    return res["pass"]
+
+
+SPECIAL = {"refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
+           "revoked-delete": token_case, "forbidden-delete": forbidden_delete}
+
+
+if __name__ == "__main__":
+    names = list(CASES) + list(SPECIAL) if sys.argv[1:] == ["all"] else sys.argv[1:]
+    k("-n", NS, "apply", "-f", "-", inp=json.dumps({
+        "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestConfiguration",
+        "metadata": {"name": "e2e", "namespace": NS},
+        "spec": {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": NS, "key": "access_token"}}}}}))
+    pf = subprocess.Popen(["kubectl", "--kubeconfig", KC, "--context", CTX, "-n", NS, "port-forward",
+                           "svc/fake-zendesk", f"{PORT}:8080"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(40):
+            try:
+                admin("GET", "/healthz"); break
+            except Exception:
+                time.sleep(0.5)
+        ok = [SPECIAL[n](n) if n in SPECIAL else run(n) for n in names]
+    finally:
+        pf.terminate()
+    sys.exit(0 if all(ok) else 1)

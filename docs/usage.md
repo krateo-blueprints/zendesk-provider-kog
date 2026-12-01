@@ -1,0 +1,122 @@
+---
+type: Usage
+title: zendesk-provider-kog — usage
+description: How to run the blueprint — prerequisites, install zendesk-kog, create each organisation's end-user token Secret, render its ZendeskRequestConfiguration with zendesk-organisations, file a ZendeskRequest, and the day-two operations.
+resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
+tags: [install, helm, zendesk, requests, token-rotation]
+timestamp: 2026-11-16T00:00:00Z
+---
+
+# Usage
+
+## Prerequisites
+
+- A Kubernetes cluster with **Krateo** installed (`krateoSupportedVersion >= 2.5.1`, see
+  `helm/zendesk-kog/Chart.yaml`), including
+  [`oasgen-provider`](https://github.com/krateo-platformops/oasgen-provider) and
+  [`rest-dynamic-controller`](https://github.com/krateo-platformops/oasgen-provider/tree/main/go/rest-dynamic-controller)
+  at the release that ships both `queries` on `correlation.observe` and `requestTransform`
+  applied on dispatch: TODO(version). Correlation pagination and the per-item
+  `responseTransform` (0.73.0) are needed too.
+- A Zendesk instance with:
+  - a **"Krateo reference"** custom ticket field (Text, visible and editable to end users);
+  - a **"Request kind"** tagger custom field with one tag value for bugs and one for
+    feature requests;
+  - optionally a ticket form carrying both fields (enterprise-only; it must be visible to
+    end users).
+- Per organisation, an **end-user OAuth access token** for its support contact
+  (authorization-code grant, scope `requests:read requests:write`). Never an admin, agent,
+  API or `client_credentials` token.
+- For token rotation: External Secrets Operator 2.x with its CRDs, and the identifier of
+  the public OAuth client the tokens were authorized with.
+
+The examples below use the `krateo-system` namespace; adjust to your install namespace.
+
+## 1. Install zendesk-kog
+
+```console
+$ helm install zendesk oci://ghcr.io/krateo-blueprints/charts/zendesk-kog \
+    --version <version> --namespace krateo-system \
+    --set restDefinitions.request.enabled=true \
+    --set zendesk.baseUrl=https://<subdomain>.zendesk.com
+```
+
+Or from a checkout: `helm install zendesk ./helm/zendesk-kog -n krateo-system --set …`.
+This renders the `<release>-request` `RestDefinition` and its ConfigMap;
+`oasgen-provider` then generates the `ZendeskRequest` and `ZendeskRequestConfiguration`
+CRDs. On an instance other than krateo.zendesk.com, also set
+`restDefinitions.request.referenceFieldId`, `requestKind.fieldId`,
+`requestKind.values.{bug,feature}` and `ticketFormId` (or `null`). The full value surface
+is in [configuration](./configuration.md).
+
+## 2. Create the token Secret
+
+An administrator creates one Secret per organisation, in the organisation's namespace:
+
+```console
+$ kubectl create secret generic zendesk-request-token -n <organisation-namespace> \
+    --from-file=access_token=/dev/stdin   # paste the end-user access token, then Ctrl-D
+```
+
+With token rotation the Secret also holds `refresh_token` and carries the label
+`external-secrets.io/type=webhook`; see
+[token rotation](./configuration.md#token-rotation-external-secrets-operator).
+
+## 3. Render the ZendeskRequestConfiguration
+
+Install `zendesk-organisations` after `zendesk-kog`, with one entry per organisation:
+
+```yaml
+# organisations.yaml
+organisations:
+  - name: acme
+    namespace: tenant-acme
+    tokenSecretRef: {name: zendesk-request-token, key: access_token}
+    requesterGroups: [acme-admins]   # optional
+    tokenRotation: true              # optional
+    oauthClientId: <public-client-id>  # with tokenRotation: this customer's own public client
+zendesk:                             # needed by tokenRotation only
+  baseUrl: https://<subdomain>.zendesk.com
+```
+
+```console
+$ helm install zendesk-organisations oci://ghcr.io/krateo-blueprints/charts/zendesk-organisations \
+    --version <version> --namespace krateo-system -f organisations.yaml
+```
+
+Without the chart, `samples/00-configurations.yaml` shows the same Configuration as a
+plain manifest.
+
+## 4. File a request
+
+```console
+$ kubectl apply -f samples/30-request.yaml
+```
+
+The sample is created with an empty `spec.krateo_reference`, so it is held and nothing is
+filed. Set the token to a value unique per request, for example the CR's own uid:
+
+```console
+$ uid=$(kubectl get zendeskrequest cluster-unreachable -n krateo-system -o jsonpath='{.metadata.uid}')
+$ kubectl patch zendeskrequest cluster-unreachable -n krateo-system --type merge \
+    -p "{\"spec\":{\"krateo_reference\":\"$uid\"}}"
+```
+
+rest-dynamic-controller walks the user's requests, does not find the token, and files the
+request. On the next observe it finds it and projects `status.id`, `status.status`,
+`status.html_url` and the other status fields.
+
+## Day-two operations
+
+- **Watch requests.** `kubectl get zendeskrequests -A` lists them; `status.html_url` is
+  the request's end-user page in Zendesk. Set `verbose: true` in values to add
+  `krateo.io/connector-verbose` to the `RestDefinition` for per-request logging.
+- **Spec edits.** Only `krateo_reference` matters after filing. Editing other fields
+  changes nothing in Zendesk; changing `krateo_reference` files a new request.
+- **Delete.** Deleting a `ZendeskRequest` never calls Zendesk; the request stays there.
+- **Rotate tokens.** With `tokenRotation: true`, External Secrets Operator refreshes each
+  organisation's token every `tokenRotation.refreshInterval` and writes the new pair into
+  the same Secret. Without it, replace the Secret's `access_token` before it expires.
+- **Many requests per user.** A token user with more than `listMaxPages` × 100 requests
+  makes the walk reach its cap, which is an error; raise
+  `restDefinitions.request.listMaxPages` (at most 1000).

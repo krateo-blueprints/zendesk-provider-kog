@@ -1,0 +1,47 @@
+# The organisations the service desk files requests for. Empty (the default) renders nothing.
+# Each entry renders a ZendeskRequestConfiguration named `name` in `namespace`, whose bearer token
+# is the Secret `tokenSecretRef` IN THAT SAME NAMESPACE. The chart never creates, reads or embeds
+# that Secret: an administrator creates it once per organisation, holding the organisation's
+# END-USER OAuth access token (authorization-code grant, scope requests:read requests:write) and
+# never an admin, agent, API or client_credentials token.
+#
+#   organisations:
+#     - name: krateo                      # the Configuration's name (DNS-1123 label)
+#       namespace: zendesk-krateo         # the organisation's namespace: its requests live here
+#       createNamespace: true             # false when the namespace exists (e.g. a tenant's)
+#       tokenSecretRef: {name: zendesk-request-token, key: access_token}
+#       requesterGroups: [admins]         # optional: a Role + RoleBinding here for these groups
+#       tokenRotation: true               # optional: External Secrets Operator rotates the token
+#
+# requesterGroups grant exactly what the portal's service desk needs in the namespace:
+# zendeskrequests get/list/watch/create (no update, no delete) and zendeskrequestconfigurations
+# get/list. Leave it empty where the namespace's own RBAC already grants it (a tenant namespace
+# from krateo-selfservice-blueprint >= 0.2.63).
+organisations: []
+
+# The Zendesk instance and the PUBLIC OAuth client the organisations' tokens were authorized with.
+# Used only by organisations with tokenRotation: true.
+zendesk:
+  baseUrl: ""           # e.g. https://krateo.zendesk.com (no path)
+
+# Token rotation by External Secrets Operator (needs ESO >= 2.x and its CRDs on the cluster), for each
+# organisation with tokenRotation: true. Per organisation it renders a Webhook generator calling
+# POST <baseUrl>/oauth/tokens with the refresh_token grant (refresh token read from the token Secret
+# itself) and an ExternalSecret that writes the new pair back into that Secret every refreshInterval.
+# Zendesk invalidates the previous pair on every refresh. The token Secret must carry the label
+# external-secrets.io/type=webhook, or ESO refuses to read it. The ExternalSecret merges into the
+# administrator's Secret and retains it on deletion: uninstalling never removes an authorization.
+# The lifetimes are REQUESTED on every refresh, and Zendesk grants them on the refresh_token grant
+# (measured on krateo.zendesk.com: 172800 s / 2592000 s requested, the same granted). The first
+# authorization_code grant requests none and gets Zendesk's 30-minute default; that pair is used only
+# until the first rotation. Do not lower these to 1800 on the strength of that first token.
+tokenRotation:
+  refreshInterval: 24h            # at most half of accessTokenExpiresIn (one missed run never lapses it)
+  accessTokenExpiresIn: 172800    # 48 h, Zendesk's maximum (300..172800)
+  refreshTokenExpiresIn: 2592000  # 30 days (604800..7776000), renewed on every rotation
+
+# The API group zendesk-kog generates its kinds under (zendesk-kog's resourceGroup).
+resourceGroup: zendesk.ogen.krateo.io
+
+# The served version of the generated ZendeskRequestConfiguration kind.
+configurationVersion: v1alpha1

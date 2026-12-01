@@ -1,0 +1,16 @@
+apiVersion: v2
+name: zendesk-organisations
+description: >-
+  The organisations a Krateo service desk files Zendesk requests for: one
+  ZendeskRequestConfiguration per organisation, in that organisation's namespace,
+  naming (never holding) the Secret with its end-user Zendesk token. Install it
+  after zendesk-kog, whose RestDefinition generates the ZendeskRequestConfiguration
+  kind. The token Secret is created by an administrator, once per organisation.
+type: application
+version: CHART_VERSION
+appVersion: CHART_VERSION
+home: https://github.com/krateo-blueprints/zendesk-provider-kog
+sources:
+  - https://github.com/krateo-blueprints/zendesk-provider-kog
+icon: https://raw.githubusercontent.com/krateoplatformops/krateo/main/docs/media/logo.svg
+keywords: [zendesk, support, service-desk, kog]

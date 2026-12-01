@@ -1,0 +1,24 @@
+# The ZendeskRequestConfiguration carries the authentication block oasgen-provider
+# generates for the request kind: a bearer token read from a Secret.
+#
+# Credentials: an END-USER OAuth access token (never an admin, agent, API or
+# client_credentials token). The customer's contact authorizes once through the
+# authorization-code grant (scope "requests:read requests:write"); only the
+# resulting token lands in the Secret - the OAuth client secret never does.
+# The zendesk-organisations chart renders one configuration per organisation and,
+# with tokenRotation, rotates the token with External Secrets Operator.
+#
+# Namespace assumed: krateo-system (adjust to your install namespace).
+---
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestConfiguration
+metadata:
+  name: zendesk-end-user
+  namespace: krateo-system
+spec:
+  authentication:
+    bearer:
+      tokenRef:
+        name: zendesk-request-token
+        namespace: krateo-system
+        key: access_token

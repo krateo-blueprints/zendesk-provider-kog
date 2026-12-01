@@ -1,0 +1,11 @@
+# The reusable workflows and actions this repository calls are pinned by full commit SHA with their
+# release in a trailing `# X.Y.Z` comment (krateo-blueprints/charts PUBLISHING.md rule 9). Dependabot
+# is what keeps those pins current: a new release arrives as a reviewed pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci

@@ -1,0 +1,30 @@
+apiVersion: v2
+name: zendesk-kog
+description: >-
+  Krateo Operator Generator (KOG) packaging that exposes the Zendesk end-user
+  Requests API as a native Kubernetes custom resource (ZendeskRequest).
+  oasgen-provider + rest-dynamic-controller call Zendesk directly: the request
+  envelope, custom-field correlation and cursor pagination are declared in the
+  RestDefinition, with no wrapper service.
+type: application
+version: CHART_VERSION
+appVersion: CHART_VERSION
+home: https://github.com/krateo-blueprints/zendesk-provider-kog
+icon: https://raw.githubusercontent.com/krateoplatformops/krateo/main/docs/media/logo.svg
+keywords:
+  - ticketing
+  - support
+  - zendesk
+  - kog
+annotations:
+  krateo.io/category: support
+  krateo.io/display-name: Zendesk Requests KOG
+  krateo.io/maturity: alpha
+  krateoSupportedVersion: ">= 2.5.1"
+sources:
+  - https://github.com/krateo-blueprints/zendesk-provider-kog
+  - https://developer.zendesk.com/api-reference/ticketing/tickets/ticket-requests/
+  - https://github.com/krateo-platformops/oasgen-provider
+  - https://github.com/krateo-platformops/oasgen-provider/tree/main/go/rest-dynamic-controller
+maintainers:
+  - name: krateo

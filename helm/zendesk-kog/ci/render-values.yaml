@@ -1,0 +1,4 @@
+# CI only: the minimal values the chart needs to render. Without them it fails closed
+# (zendesk.baseUrl is required), and charts.yaml asserts that it does.
+zendesk:
+  baseUrl: https://krateo.zendesk.com

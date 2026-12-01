@@ -1,0 +1,188 @@
+{{- /*
+  One ZendeskRequestConfiguration per organisation, in its namespace. Validation fails rendering
+  with a message naming the entry, instead of a schema `required` (a template `fail` runs only
+  when the chart is actually rendered, never for a disabled subchart). An empty list fails too:
+  the chart would install nothing and report success.
+*/ -}}
+{{- if not .Values.organisations }}
+{{- fail "organisations is empty, so zendesk-organisations would install nothing and report success. List at least one organisation; to turn the service desk off, do not install zendesk-organisations (disable the feature that installs it) instead of emptying the list" }}
+{{- end }}
+{{- $dns := "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }}
+{{- $seen := dict }}
+{{- range $i, $o := .Values.organisations }}
+{{- $where := printf "organisations[%d]" $i }}
+{{- if not (and $o.name (regexMatch $dns $o.name) (le (len $o.name) 63)) }}
+{{- fail (printf "%s.name %q must be a DNS-1123 label (lowercase letters, digits, '-', at most 63)" $where (toString $o.name)) }}
+{{- end }}
+{{- if not (and $o.namespace (regexMatch $dns $o.namespace) (le (len $o.namespace) 63)) }}
+{{- fail (printf "%s.namespace %q must be a DNS-1123 label" $where (toString $o.namespace)) }}
+{{- end }}
+{{- $ref := $o.tokenSecretRef | default dict }}
+{{- if not $ref.name }}
+{{- fail (printf "%s.tokenSecretRef.name is required: the Secret, in namespace %s, holding the organisation's end-user Zendesk token" $where $o.namespace) }}
+{{- end }}
+{{- $key := printf "%s/%s" $o.namespace $o.name }}
+{{- if hasKey $seen $key }}
+{{- fail (printf "%s: organisation %s is listed twice" $where $key) }}
+{{- end }}
+{{- $_ := set $seen $key true }}
+{{- if $o.createNamespace }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/part-of: zendesk-organisations
+  annotations:
+    # The namespace holds the organisation's requests and the administrator's token Secret:
+    # uninstalling the chart must never delete them.
+    helm.sh/resource-policy: keep
+{{- end }}
+---
+apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
+kind: ZendeskRequestConfiguration
+metadata:
+  name: {{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+spec:
+  authentication:
+    bearer:
+      tokenRef:
+        name: {{ $ref.name }}
+        namespace: {{ $o.namespace }}
+        key: {{ $ref.key | default "access_token" }}
+{{- if $o.tokenRotation }}
+{{- $z := $.Values.zendesk | default dict }}
+{{- $tr := $.Values.tokenRotation | default dict }}
+{{- if not (and $z.baseUrl (regexMatch "^https://[^/?#]+$" $z.baseUrl)) }}
+{{- fail (printf "%s.tokenRotation needs zendesk.baseUrl, the instance URL with no path (e.g. https://krateo.zendesk.com), got %q" $where (toString $z.baseUrl)) }}
+{{- end }}
+{{- if not (and $o.oauthClientId (regexMatch "^[A-Za-z0-9._-]+$" (toString $o.oauthClientId))) }}
+{{- fail (printf "%s.tokenRotation needs %s.oauthClientId: the identifier of the PUBLIC OAuth client this organisation's token was authorized with (one client per customer; a refresh must use that same client)" $where $where) }}
+{{- end }}
+{{- $access := int64 ($tr.accessTokenExpiresIn | default 172800) }}
+{{- $refresh := int64 ($tr.refreshTokenExpiresIn | default 2592000) }}
+{{- if or (lt $access 300) (gt $access 172800) }}
+{{- fail (printf "tokenRotation.accessTokenExpiresIn must be in [300, 172800] seconds (Zendesk's limits), got %d" $access) }}
+{{- end }}
+{{- if or (lt $refresh 604800) (gt $refresh 7776000) (lt $refresh $access) }}
+{{- fail (printf "tokenRotation.refreshTokenExpiresIn must be in [604800, 7776000] seconds and not shorter than accessTokenExpiresIn, got %d" $refresh) }}
+{{- end }}
+{{- $interval := toString ($tr.refreshInterval | default "24h") }}
+{{- if not (regexMatch "^[1-9][0-9]*(s|m|h)$" $interval) }}
+{{- fail (printf "tokenRotation.refreshInterval must be a whole number of s, m or h (e.g. 24h), got %q" $interval) }}
+{{- end }}
+{{- $n := int64 (trimSuffix "s" (trimSuffix "m" (trimSuffix "h" $interval))) }}
+{{- $secs := $n }}
+{{- if hasSuffix "m" $interval }}{{ $secs = mul $n 60 }}{{ end }}
+{{- if hasSuffix "h" $interval }}{{ $secs = mul $n 3600 }}{{ end }}
+{{- /* Rotate well inside the access token's life: an ESO outage of one interval must not lapse it. */ -}}
+{{- if gt (mul $secs 2) $access }}
+{{- fail (printf "tokenRotation.refreshInterval %s is more than half of the %ds access token: one missed rotation would let it lapse" $interval $access) }}
+{{- end }}
+{{- $tokenKey := $ref.key | default "access_token" }}
+---
+# Rotates the organisation's end-user token with External Secrets Operator: the refresh_token grant on
+# the PUBLIC OAuth client (no client secret exists), with the refresh token read from the token Secret
+# itself. Zendesk invalidates the previous pair on every refresh. The Secret must carry the label
+# external-secrets.io/type=webhook, or ESO refuses to read it.
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Webhook
+metadata:
+  name: zendesk-token-refresh-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+spec:
+  method: POST
+  url: {{ printf "%s/oauth/tokens" $z.baseUrl | quote }}
+  timeout: 30s
+  headers:
+    Content-Type: application/json
+    Accept: application/json
+  body: {{ printf `{"grant_type":"refresh_token","refresh_token":"{{ .token.refresh_token }}","client_id":%s,"expires_in":%d,"refresh_token_expires_in":%d}` ($o.oauthClientId | toJson) $access $refresh | quote }}
+  secrets:
+    - name: token
+      secretRef:
+        name: {{ $ref.name }}
+  result:
+    jsonPath: "$"
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: zendesk-token-rotation-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+spec:
+  refreshInterval: {{ $interval }}
+  target:
+    name: {{ $ref.name }}
+    # Merge, never Owner: the Secret is the administrator's, and deleting this ExternalSecret (or the
+    # release) must leave the organisation's authorization in place.
+    creationPolicy: Merge
+    deletionPolicy: Retain
+    template:
+      # Replace: only the two keys below are written, not every field of the token response.
+      mergePolicy: Replace
+      data:
+        {{ $tokenKey }}: {{ "{{ .access_token }}" | quote }}
+        refresh_token: {{ "{{ .refresh_token }}" | quote }}
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Webhook
+          name: zendesk-token-refresh-{{ $o.name }}
+{{- end }}
+{{- with $o.requesterGroups }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zendesk-requester-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+rules:
+  # What the portal's service desk does as the caller: list the organisation's configuration,
+  # raise a request, read requests. No update or delete: a request is filed once.
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestconfigurations]
+    verbs: [get, list]
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequests]
+    verbs: [get, list, watch, create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zendesk-requester-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: zendesk-requester-{{ $o.name }}
+subjects:
+{{- range . }}
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

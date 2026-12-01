@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------------------
+# Zendesk target
+# ---------------------------------------------------------------------------
+zendesk:
+  # Base URL of the Zendesk instance, no path and no trailing slash, e.g.
+  # https://<subdomain>.zendesk.com. rest-dynamic-controller calls the Requests
+  # API here directly (there is no wrapper service), and each request's
+  # end-user page is derived from it (<baseUrl>/hc/requests/<id>). Required
+  # when restDefinitions.request.enabled; rendering fails otherwise.
+  baseUrl: ""
+
+restDefinitions:
+  # Support requests filed AS the customer's END USER (their support contact)
+  # through the Zendesk Requests API (/api/v2/requests) - never the Tickets
+  # API. The bearer token in the ZendeskRequestConfiguration Secret is that end
+  # user's OAuth access token, so a request is always filed by, and visible to,
+  # that user only. Fire-once `dispatch` kind (see templates/rd-request.yaml):
+  # deleting the CR never calls Zendesk. It is this chart's only definition, so it is
+  # on by default and `false` fails rendering: a chart that installs nothing must not
+  # report success. To turn the service desk off, do not install the chart.
+  request:
+    enabled: true
+    kind: ZendeskRequest
+    # Numeric id of the "Krateo reference" custom ticket field (Text,
+    # "Customers can edit") holding the correlation token. The default is the
+    # field on krateo.zendesk.com; override it for another Zendesk instance.
+    # The field must be VISIBLE and EDITABLE to end users, otherwise Zendesk
+    # silently discards the value and the request cannot be correlated.
+    # 0 fails rendering.
+    referenceFieldId: 31750115749148
+    # Ticket form to file requests with. The default is "Krateo PlatformOps
+    # Request" on krateo.zendesk.com (the only active form; it carries both
+    # custom fields below). On an instance with custom ticket forms a custom
+    # field is applied only if it is on the request's form. ticket_form_id is
+    # enterprise-only, and Zendesk applies it for end users only when the form
+    # is visible to end users. null = the brand's default form.
+    ticketFormId: 31750463383196
+    # Prepended to every request subject, e.g. "[e2e] " for test installs so
+    # their tickets are recognisable in the agents' queue. "" = unchanged.
+    subjectPrefix: ""
+    # "Request kind" tagger (dropdown) custom field, required for end users.
+    # spec.kind (Bug | FeatureRequest, default Bug) is mapped to the tag value
+    # below. Rendering fails if the field id or either value is missing.
+    requestKind:
+      fieldId: 31750395634972
+      values:
+        bug: request_kind_bug
+        feature: request_kind_feature
+    # Upper bound on the pages (100 requests each) walked to find a
+    # correlation token, in [1, 1000]. Reaching it is an error, never
+    # "not found".
+    listMaxPages: 50
+
+# Kubernetes API group the generated CRDs register under. The request kind is
+# served at <group>/v2 (oasgen takes the version from the OAS asset's
+# info.version); its Configuration kind at <group>/v1alpha1.
+resourceGroup: zendesk.ogen.krateo.io
+
+# verbose logging on the generated connector (annotation krateo.io/connector-verbose)
+verbose: false

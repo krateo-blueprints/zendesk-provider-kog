@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "type": "object",
+  "title": "Zendesk Requests KOG",
+  "description": "Krateo Operator Generator (KOG) packaging that exposes the Zendesk end-user Requests API as a native Kubernetes custom resource (ZendeskRequest). oasgen-provider + rest-dynamic-controller call Zendesk directly; the request envelope, custom-field correlation and cursor pagination are declared in the RestDefinition, with no wrapper service.",
+  "properties": {
+    "global": {
+      "type": "object",
+      "title": "Global values",
+      "description": "Helm global values passed down by a parent chart. Unused by this chart; declared so the schema accepts them."
+    },
+    "zendesk": {
+      "type": "object",
+      "title": "Zendesk target",
+      "properties": {
+        "baseUrl": {
+          "type": "string",
+          "title": "Zendesk base URL",
+          "description": "Base URL of the Zendesk instance, no path and no trailing slash, e.g. https://<subdomain>.zendesk.com. rest-dynamic-controller calls the Requests API here directly, and each request's end-user page is derived from it. Not schema-required ON PURPOSE: a required value an installer forgets fails the whole umbrella render; rendering fails only when restDefinitions.request.enabled, naming the value.",
+          "default": ""
+        }
+      }
+    },
+    "restDefinitions": {
+      "type": "object",
+      "title": "RestDefinitions",
+      "description": "Which RestDefinitions to emit; each maps 1:1 to an assets/<key>.yaml OAS subset.",
+      "properties": {
+        "request": {
+          "type": "object",
+          "title": "Request (end-user support request)",
+          "description": "Support requests filed AS the customer's end user through the Zendesk Requests API (/api/v2/requests), never the Tickets API. Fire-once dispatch kind correlated by spec.krateo_reference stored in the \"Krateo reference\" custom ticket field; deleting the CR never calls Zendesk.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": true
+            },
+            "kind": {
+              "type": "string",
+              "title": "Kind",
+              "default": "ZendeskRequest"
+            },
+            "referenceFieldId": {
+              "type": "integer",
+              "title": "Krateo reference field id",
+              "description": "Numeric id of the \"Krateo reference\" custom ticket field (Text, visible and editable to end users) holding the correlation token. Defaults to the field on krateo.zendesk.com; 0 fails rendering.",
+              "minimum": 0,
+              "default": 31750115749148
+            },
+            "ticketFormId": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "title": "Ticket form id",
+              "description": "Ticket form to file requests with. Defaults to \"Krateo PlatformOps Request\" on krateo.zendesk.com; null uses the brand's default form. On instances with custom ticket forms a custom field applies only if it is on the request's form. Enterprise-only; Zendesk applies it for end users only when the form is end-user visible.",
+              "minimum": 1,
+              "default": 31750463383196
+            },
+            "subjectPrefix": {
+              "type": "string",
+              "title": "Subject prefix",
+              "description": "Prepended to every request subject (e.g. \"[e2e] \" for test installs). Empty leaves subjects unchanged.",
+              "default": ""
+            },
+            "requestKind": {
+              "type": "object",
+              "title": "Request kind field",
+              "description": "The \"Request kind\" tagger custom field (required for end users). spec.kind (Bug | FeatureRequest, default Bug) is sent as the mapped tag value. Rendering fails if the field id or either value is missing.",
+              "properties": {
+                "fieldId": {
+                  "type": "integer",
+                  "title": "Field id",
+                  "minimum": 0,
+                  "default": 31750395634972
+                },
+                "values": {
+                  "type": "object",
+                  "title": "Tag values per kind",
+                  "properties": {
+                    "bug": {
+                      "type": "string",
+                      "title": "Bug tag value",
+                      "default": "request_kind_bug"
+                    },
+                    "feature": {
+                      "type": "string",
+                      "title": "Feature request tag value",
+                      "default": "request_kind_feature"
+                    }
+                  }
+                }
+              }
+            },
+            "listMaxPages": {
+              "type": "integer",
+              "title": "List page cap",
+              "description": "Maximum pages (100 requests each) walked to find a correlation token; reaching it is reported as an error, never as absence. rest-dynamic-controller bounds it at 1000.",
+              "minimum": 1,
+              "default": 50,
+              "maximum": 1000
+            }
+          }
+        }
+      }
+    },
+    "resourceGroup": {
+      "type": "string",
+      "title": "Resource group",
+      "description": "Kubernetes API group the generated CRDs register under (the request kind at <group>/v2, its Configuration kind at <group>/v1alpha1).",
+      "default": "zendesk.ogen.krateo.io"
+    },
+    "verbose": {
+      "type": "boolean",
+      "title": "Verbose connectors",
+      "description": "Sets the krateo.io/connector-verbose annotation on the RestDefinition.",
+      "default": false
+    }
+  }
+}
