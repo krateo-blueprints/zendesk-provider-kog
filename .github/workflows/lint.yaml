@@ -15,7 +15,7 @@ jobs:
   pinned-uses:
     permissions:
       contents: read
-    uses: krateo-blueprints/charts/.github/workflows/pinned-uses.yaml@f0bbd3da219685bafb130e77922c192558972a43 # 1.4.4
+    uses: krateo-blueprints/charts/.github/workflows/pinned-uses.yaml@dfd2fde56249748002d2ce46613279c3ea2ff5b5 # 1.14.1
 
   lint-docs:
     uses: krateo-platformops/.github/.github/workflows/lint-docs.yaml@ce0789323d6a51a9928d574b420a0e57385c1498 # 2.3.2
