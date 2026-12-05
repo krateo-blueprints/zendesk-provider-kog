@@ -309,7 +309,44 @@ def refused_trace(name):
     return res["pass"]
 
 
-SPECIAL = {"refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
+QUEUE_FIELD = 31750999999001   # the fake's "Krateo queue" field id; install with queue.fieldId=this
+
+
+def queue_case(name):
+    """Needs the chart installed with restDefinitions.request.queue.fieldId=QUEUE_FIELD.
+    One CR with spec.queue and one without: the POST body carries the queue custom field only for the
+    first, and status.queue reads it back from the stored request's custom_fields."""
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    admin("POST", "/_admin/reset", {"fill": 20, "force_cursor": FORCE})
+    cr("queue-set", "tok-queue-set", queue="openstack-support")
+    o, c = settle("queue-set", True)
+    cr("queue-none", "tok-queue-none")
+    o2, c2 = settle("queue-none", True)
+    _, _, posts = calls()
+
+    def fields(token):
+        for p in posts:
+            r = (p.get("body") or {}).get("request") or {}
+            if any(f.get("value") == token for f in r.get("custom_fields", [])):
+                return r.get("custom_fields", [])
+        return None
+    fs, fn = fields("tok-queue-set"), fields("tok-queue-none")
+    checks = {
+        "ready_set": (c.get("Ready") or {}).get("status") == "True",
+        "ready_none": (c2.get("Ready") or {}).get("status") == "True",
+        "two_posts": len(posts) == 2,
+        "post_carries_queue": fs is not None and {"id": QUEUE_FIELD, "value": "openstack-support"} in fs,
+        "post_without_queue_omits_field": fn is not None and all(f.get("id") != QUEUE_FIELD for f in fn),
+        "read_back": (o.get("status") or {}).get("queue") == "openstack-support",
+        "no_read_back_when_unset": "queue" not in (o2.get("status") or {}),
+    }
+    res = {"case": name, "post_custom_fields": [fs, fn], "status_queue": [(o.get("status") or {}).get("queue"),
+           (o2.get("status") or {}).get("queue")], "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    return res["pass"]
+
+
+SPECIAL = {"queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
            "revoked-delete": token_case, "forbidden-delete": forbidden_delete}
 
 

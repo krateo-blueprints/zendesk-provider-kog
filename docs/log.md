@@ -11,6 +11,19 @@ timestamp: 2026-11-11T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2026-12-05 — ZendeskRequest gains an optional `queue`
+
+A request reaches the right Zendesk group through the end-user visible "Krateo queue" dropdown custom
+field: its option tags equal the queue names and Zendesk triggers assign the group from the tag. An end
+user cannot set `group_id`, so `spec.queue` (a Zendesk-tag-shaped string, `^[a-z0-9_-]{1,63}$`) is sent in
+`custom_fields` on create, and read back from the stored request into `status.queue`. The field id is the
+chart value `restDefinitions.request.queue.fieldId`, null by default.
+
+Decision: with `fieldId` null the `queue` property is left out of the OAS asset, hence out of the
+generated CRD, rather than accepted and ignored. A CR cannot be inspected at render time, so the choice
+is between a value that silently vanishes and a property that does not exist; the CRD is the only
+refusal point this chart controls without adding a controller. Create-only, like the other fields.
+
 ## 2026-11-28 — values.schema.json default for the request RestDefinition matches values.yaml
 
 `restDefinitions.request.enabled` had `default: false` in `values.schema.json` and `true` in `values.yaml`.

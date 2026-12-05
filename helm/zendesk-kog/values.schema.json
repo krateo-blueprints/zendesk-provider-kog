@@ -93,6 +93,22 @@
                 }
               }
             },
+            "queue": {
+              "type": "object",
+              "title": "Krateo queue field",
+              "description": "The optional \"Krateo queue\" dropdown custom field (end-user visible) whose option tags equal the queue names; a Zendesk trigger assigns the group from the tag. With fieldId set, spec.queue is accepted and sent on create. With null, the generated CRD has no queue property, so a CR cannot set it.",
+              "properties": {
+                "fieldId": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "title": "Field id",
+                  "minimum": 1,
+                  "default": null
+                }
+              }
+            },
             "listMaxPages": {
               "type": "integer",
               "title": "List page cap",

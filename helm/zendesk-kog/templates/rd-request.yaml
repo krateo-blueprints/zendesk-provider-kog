@@ -29,6 +29,15 @@
 {{- if $rd.ticketFormId }}
 {{- $form = printf "{ticket_form_id: %d}" (int64 $rd.ticketFormId) }}
 {{- end }}
+{{- /*
+  The optional "Krateo queue" dropdown custom field (queue.fieldId). Null/unset = the chart does not
+  route by queue: the OAS then has no `queue` property (see assets/request.yaml), so the CRD does not
+  accept spec.queue and nothing here mentions it.
+*/ -}}
+{{- $queueField := int64 ((($rd.queue).fieldId) | default 0) }}
+{{- if lt $queueField 0 }}
+{{- fail (printf "restDefinitions.request.queue.fieldId must be a positive field id or null, got %d" $queueField) }}
+{{- end }}
 {{- $maxPages := int64 ($rd.listMaxPages | default 50) }}
 {{- if or (lt $maxPages 1) (gt $maxPages 1000) }}
 {{- fail (printf "restDefinitions.request.listMaxPages must be in [1, 1000] (rest-dynamic-controller's bound), got %d" $maxPages) }}
@@ -69,6 +78,9 @@ spec:
       - html_url
       - created_at
       - updated_at
+      {{- if gt $queueField 0 }}
+      - queue
+      {{- end }}
     verbsDescription:
       - action: dispatch
         method: POST
@@ -83,10 +95,11 @@ spec:
             {request: (
               {
                 comment: {body: .description},
-                custom_fields: [
+                custom_fields: {{ if gt $queueField 0 }}({{ end }}[
                   {id: {{ $ref }}, value: .krateo_reference},
                   {id: {{ $kindField }}, value: ({{ toJson $tags }}[.kind // "Bug"])}
-                ]
+                ]{{ if gt $queueField 0 }}
+                  + (if (.queue // "") != "" then [{id: {{ $queueField }}, value: .queue}] else [] end)){{ end }}
               }
               + (if (.subject // "") != "" then {subject: ({{ toJson (toString ($rd.subjectPrefix | default "")) }} + .subject)} else {} end)
               + (if (.priority // "") != "" then {priority: .priority} else {} end)
@@ -127,8 +140,16 @@ spec:
                 | ([($r.custom_fields // [])[], ($r.fields // [])[]]
                    | map(select((.id | tostring) == "{{ $ref }}"))
                    | first(.[] | .value) // null) as $ref
+{{- if gt $queueField 0 }}
+                | ([($r.custom_fields // [])[], ($r.fields // [])[]]
+                   | map(select((.id | tostring) == "{{ $queueField }}"))
+                   | first(.[] | .value) // null) as $queue
+{{- end }}
                 | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at"))))
                 + (if $ref == null or ($ref | tostring) == "" then {} else {krateo_reference: ($ref | tostring)} end)
+{{- if gt $queueField 0 }}
+                + (if $queue == null or ($queue | tostring) == "" then {} else {queue: ($queue | tostring)} end)
+{{- end }}
                 + (if ($r.id | type) == "number" and $r.id > 0 and $r.id == ($r.id | floor)
                    then {html_url: ({{ toJson $base }} + "/hc/requests/" + ($r.id | floor | tostring))}
                    else {} end)

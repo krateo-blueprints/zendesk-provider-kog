@@ -46,6 +46,15 @@ restDefinitions:
       values:
         bug: request_kind_bug
         feature: request_kind_feature
+    # Optional "Krateo queue" dropdown custom field (end-user visible). Its option
+    # tags equal the queue names (e.g. openstack-support); a Zendesk trigger
+    # assigns the group from the tag, because an end user cannot set group_id.
+    # fieldId set = spec.queue is accepted and sent as that field's value on
+    # create. null = the chart does not route by queue: the generated CRD has no
+    # `queue` property, so a CR that sets it is rejected (strict validation) or
+    # has it pruned, never half-honoured. Install-time field id only.
+    queue:
+      fieldId: null
     # Upper bound on the pages (100 requests each) walked to find a
     # correlation token, in [1, 1000]. Reaching it is an error, never
     # "not found".
