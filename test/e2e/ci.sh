@@ -77,10 +77,18 @@ install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDef
 sleep 20; wait_rdc || fail "controller not rolled out after listMaxPages"
 python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
 
-echo "== null fieldId proof: upgrade with queue.fieldId=null"
-install --set restDefinitions.request.queue.fieldId=null || fail "helm upgrade null fieldId"
-wait_crd no || fail "CRD still has queue after fieldId=null"
-sleep 20
+# oasgen-provider refuses to drop an entry from additionalStatusFields once the CRD exists (append-only:
+# "existing entries cannot be removed"), and an in-place upgrade from fieldId set to null removes `queue`
+# from it. So the null render is proven on a fresh install: uninstall the release, wait for oasgen to drop
+# the generated CRD, install with queue.fieldId=null.
+echo "== null fieldId proof: fresh install with queue.fieldId=null"
+K delete zendeskrequests.zendesk.ogen.krateo.io -A --all --wait=true --timeout=180s || true
+helm uninstall zendesk-kog -n krateo-system --wait --timeout 3m || fail "helm uninstall"
+for _ in $(seq 1 60); do K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 || break; sleep 4; done
+K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 && fail "CRD still present after uninstall"
+install --set restDefinitions.request.queue.fieldId=null || fail "helm install null fieldId"
+wait_crd no || fail "CRD has queue with fieldId=null"
+wait_rdc || fail "request controller not rolled out with fieldId=null"
 cat > "$W/cr-queue.yaml" <<YAML
 apiVersion: zendesk.ogen.krateo.io/v2
 kind: ZendeskRequest
