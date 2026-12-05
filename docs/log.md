@@ -23,6 +23,10 @@ Decision: with `fieldId` null the `queue` property is left out of the OAS asset,
 generated CRD, rather than accepted and ignored. A CR cannot be inspected at render time, so the choice
 is between a value that silently vanishes and a property that does not exist; the CRD is the only
 refusal point this chart controls without adding a controller. Create-only, like the other fields.
+`status.queue` is the exception: it is declared in `additionalStatusFields` and the read-back schema whether or
+not `fieldId` is set (empty when unrouted), because oasgen-provider treats `additionalStatusFields` as
+append-only and refuses an upgrade that drops an entry. So switching routing off is an ordinary upgrade; the
+e2e proves it in place and on a fresh install.
 
 ## 2026-11-28 — values.schema.json default for the request RestDefinition matches values.yaml
 

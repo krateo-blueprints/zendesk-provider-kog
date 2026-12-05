@@ -117,7 +117,7 @@ Spec fields (`RequestInput` in `assets/request.yaml`, plus `configurationRef`):
 
 Read-only, surfaced in `status` (projected from the matched list item): `id` (int64),
 `status` (`new`/`open`/`pending`/`hold`/`solved`/`closed`), `priority` (current; agents may
-change it after creation), `url` (API URL), `queue` (only when `queue.fieldId` is set; the tag read back from the custom field), `html_url` (the request's end-user page,
+change it after creation), `url` (API URL), `queue` (the tag read back from the custom field; always declared, empty when `queue.fieldId` is null), `html_url` (the request's end-user page,
 `<zendesk.baseUrl>/hc/requests/<id>`), `created_at`, `updated_at`.
 
 Behaviour:
@@ -155,7 +155,8 @@ Behaviour:
   no `queue` property, so a CR that sets `spec.queue` is rejected by strict field validation
   (`kubectl apply`) or has the field pruned by the API server; it never reaches Zendesk and is never
   half-honoured. Set `queue.fieldId` to the "Krateo queue" field's id to enable it. Enabling or
-  changing the id after CRs exist does not file or alter anything for them.
+  changing the id after CRs exist does not file or alter anything for them. Switching routing off is an ordinary
+  `helm upgrade`: only `spec.queue` leaves the CRD, `status.queue` stays declared (empty).
 - **No drift.** Spec fields other than `krateo_reference` are never compared or re-sent, so
   editing `subject`, `kind` or `priority` after filing changes nothing in Zendesk.
 - **Delete** is a no-op that releases the finalizer: Zendesk is never called, and the

@@ -77,11 +77,57 @@ install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDef
 sleep 20; wait_rdc || fail "controller not rolled out after listMaxPages"
 python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
 
-# oasgen-provider refuses to drop an entry from additionalStatusFields once the CRD exists (append-only:
-# "existing entries cannot be removed"), and an in-place upgrade from fieldId set to null removes `queue`
-# from it. So the null render is proven on a fresh install: uninstall the release, wait for oasgen to drop
-# the generated CRD, install with queue.fieldId=null.
-echo "== null fieldId proof: fresh install with queue.fieldId=null"
+crd_status_has_queue() {
+  K get crd zendeskrequests.zendesk.ogen.krateo.io -o json | python3 -c '
+import sys,json
+d=json.load(sys.stdin)
+v=d["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]
+print("yes" if "queue" in (v.get("status",{}).get("properties",{})) else "no")'
+}
+# The queue.fieldId=null assertions, run twice: after an in-place upgrade and on a fresh install.
+null_proof() {
+  [ "$(crd_status_has_queue)" = yes ] || { echo "::error::[$1] status.queue is not declared on the CRD"; rc=1; }
+  cat > "$W/cr-queue.yaml" <<YAML
+  apiVersion: zendesk.ogen.krateo.io/v2
+  kind: ZendeskRequest
+  metadata: {name: null-queue, namespace: $NS, annotations: {krateo.io/deletion-policy: orphan}}
+  spec:
+    configurationRef: {name: e2e, namespace: $NS}
+    subject: null fieldId probe
+    description: spec.queue set while queue.fieldId is null
+    queue: openstack-support
+YAML
+  echo "---- [$1] (a) kubectl apply --validate=strict (must be rejected)"
+  out=$(K apply --validate=strict -f "$W/cr-queue.yaml" 2>&1); ec=$?
+  echo "$out"; echo "exit=$ec"
+  { [ $ec -ne 0 ] && echo "$out" | grep -q queue; } || { echo "::error::(a) strict client apply was not rejected for queue"; rc=1; }
+  echo "---- [$1] (a2) server-side apply, strict field validation (must be rejected)"
+  out=$(K apply --server-side --field-manager=probe --validate=strict -f "$W/cr-queue.yaml" 2>&1); ec=$?
+  echo "$out"; echo "exit=$ec"
+  { [ $ec -ne 0 ] && echo "$out" | grep -q queue; } || { echo "::error::(a2) strict server-side apply was not rejected for queue"; rc=1; }
+  K -n "$NS" get zendeskrequests.zendesk.ogen.krateo.io null-queue >/dev/null 2>&1 && { echo "::error::CR exists after rejected strict applies"; rc=1; }
+  echo "---- [$1] (b) kubectl apply --validate=false (must succeed, queue pruned)"
+  out=$(K apply --validate=false -f "$W/cr-queue.yaml" 2>&1); ec=$?
+  echo "$out"; echo "exit=$ec"
+  [ $ec -eq 0 ] || { echo "::error::(b) non-strict apply failed"; rc=1; }
+  echo "stored spec:"
+  K -n "$NS" get zendeskrequests.zendesk.ogen.krateo.io null-queue -o jsonpath='{.spec}'; echo
+  python3 -I - "$(K -n "$NS" get zendeskrequests.zendesk.ogen.krateo.io null-queue -o json)" <<'PY' || { echo "::error::(b) stored spec check failed"; rc=1; }
+import sys, json
+spec = json.loads(sys.argv[1])["spec"]
+print("queue in stored spec:", "queue" in spec)
+sys.exit(1 if "queue" in spec else 0)
+PY
+  K -n "$NS" delete zendeskrequests.zendesk.ogen.krateo.io null-queue --wait=false
+}
+
+echo "== null fieldId: IN-PLACE upgrade from fieldId set to null (must succeed)"
+install --set restDefinitions.request.queue.fieldId=null || fail "in-place helm upgrade to null fieldId was refused"
+wait_crd no || fail "CRD still has spec.queue after the in-place upgrade to null"
+wait_rdc || fail "request controller not rolled out after the in-place upgrade to null"
+null_proof upgrade
+
+echo "== null fieldId: fresh install"
 K delete zendeskrequests.zendesk.ogen.krateo.io -A --all --wait=true --timeout=180s || true
 helm uninstall zendesk-kog -n krateo-system --wait --timeout 3m || fail "helm uninstall"
 for _ in $(seq 1 60); do K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 || break; sleep 4; done
@@ -89,37 +135,6 @@ K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 && fail "CRD st
 install --set restDefinitions.request.queue.fieldId=null || fail "helm install null fieldId"
 wait_crd no || fail "CRD has queue with fieldId=null"
 wait_rdc || fail "request controller not rolled out with fieldId=null"
-cat > "$W/cr-queue.yaml" <<YAML
-apiVersion: zendesk.ogen.krateo.io/v2
-kind: ZendeskRequest
-metadata: {name: null-queue, namespace: $NS, annotations: {krateo.io/deletion-policy: orphan}}
-spec:
-  configurationRef: {name: e2e, namespace: $NS}
-  subject: null fieldId probe
-  description: spec.queue set while queue.fieldId is null
-  queue: openstack-support
-YAML
-echo "---- (a) kubectl apply --validate=strict (must be rejected)"
-out=$(K apply --validate=strict -f "$W/cr-queue.yaml" 2>&1); ec=$?
-echo "$out"; echo "exit=$ec"
-{ [ $ec -ne 0 ] && echo "$out" | grep -q queue; } || { echo "::error::(a) strict client apply was not rejected for queue"; rc=1; }
-echo "---- (a2) server-side apply, strict field validation (must be rejected)"
-out=$(K apply --server-side --field-manager=probe --validate=strict -f "$W/cr-queue.yaml" 2>&1); ec=$?
-echo "$out"; echo "exit=$ec"
-{ [ $ec -ne 0 ] && echo "$out" | grep -q queue; } || { echo "::error::(a2) strict server-side apply was not rejected for queue"; rc=1; }
-K -n "$NS" get zendeskrequests.zendesk.ogen.krateo.io null-queue >/dev/null 2>&1 && { echo "::error::CR exists after rejected strict applies"; rc=1; }
-echo "---- (b) kubectl apply --validate=false (must succeed, queue pruned)"
-out=$(K apply --validate=false -f "$W/cr-queue.yaml" 2>&1); ec=$?
-echo "$out"; echo "exit=$ec"
-[ $ec -eq 0 ] || { echo "::error::(b) non-strict apply failed"; rc=1; }
-echo "stored spec:"
-K -n "$NS" get zendeskrequests.zendesk.ogen.krateo.io null-queue -o jsonpath='{.spec}'; echo
-python3 -I - "$(K -n "$NS" get zendeskrequests.zendesk.ogen.krateo.io null-queue -o json)" <<'PY' || { echo "::error::(b) stored spec check failed"; rc=1; }
-import sys, json
-spec = json.loads(sys.argv[1])["spec"]
-print("queue in stored spec:", "queue" in spec)
-sys.exit(1 if "queue" in spec else 0)
-PY
-K -n "$NS" delete zendeskrequests.zendesk.ogen.krateo.io null-queue --wait=false
+null_proof fresh
 echo "RC=$rc"
 exit $rc

@@ -31,8 +31,9 @@
 {{- end }}
 {{- /*
   The optional "Krateo queue" dropdown custom field (queue.fieldId). Null/unset = the chart does not
-  route by queue: the OAS then has no `queue` property (see assets/request.yaml), so the CRD does not
-  accept spec.queue and nothing here mentions it.
+  route by queue: the OAS input schema then has no `queue` property (see assets/request.yaml), so the CRD does
+  not accept spec.queue and no program mentions it. status.queue (additionalStatusFields and the read-back
+  schema) is declared either way, empty when unrouted, because additionalStatusFields is append-only.
 */ -}}
 {{- $queueField := int64 ((($rd.queue).fieldId) | default 0) }}
 {{- if lt $queueField 0 }}
@@ -78,9 +79,7 @@ spec:
       - html_url
       - created_at
       - updated_at
-      {{- if gt $queueField 0 }}
       - queue
-      {{- end }}
     verbsDescription:
       - action: dispatch
         method: POST

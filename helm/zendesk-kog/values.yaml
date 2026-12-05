@@ -51,8 +51,8 @@ restDefinitions:
     # assigns the group from the tag, because an end user cannot set group_id.
     # fieldId set = spec.queue is accepted and sent as that field's value on
     # create. null = the chart does not route by queue: the generated CRD has no
-    # `queue` property, so a CR that sets it is rejected (strict validation) or
-    # has it pruned, never half-honoured. Install-time field id only.
+    # `spec.queue` property, so a CR that sets it is rejected (strict validation)
+    # or has it pruned, never half-honoured. status.queue stays declared (empty).
     queue:
       fieldId: null
     # Upper bound on the pages (100 requests each) walked to find a

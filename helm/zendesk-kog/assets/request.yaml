@@ -109,11 +109,9 @@ components:
         krateo_reference:
           type: string
           description: The correlation token echoed back from the "Krateo reference" custom field.
-{{- if (((.Values.restDefinitions.request).queue).fieldId) }}
         queue:
           type: string
-          description: The queue tag echoed back from the "Krateo queue" custom field.
-{{- end }}
+          description: The queue tag echoed back from the "Krateo queue" custom field. Declared whether or not queue.fieldId is set (empty when unrouted), so turning routing off never shrinks the status schema.
     RequestPage:
       type: object
       description: One page of GET /api/v2/requests in cursor mode (page[size] sent).

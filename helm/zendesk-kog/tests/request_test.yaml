@@ -161,7 +161,7 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: "values.bug and .feature are both required"}
 
-  - it: queue.fieldId unset (the default) sends no queue field and the CRD has no queue property
+  - it: queue.fieldId unset (the default) sends no queue field, the CRD input has no queue property, and status.queue stays declared
     set:
       restDefinitions.request.enabled: true
       zendesk.baseUrl: https://krateo.zendesk.com
@@ -175,15 +175,19 @@ tests:
           path: spec.resource.verbsDescription[0].correlation.observe.responseTransform.inline
           pattern: queue
       - template: templates/rd-request.yaml
-        notContains:
+        contains:
           path: spec.resource.additionalStatusFields
           content: queue
       - template: templates/configmaps.yaml
         notMatchRegex:
           path: data["request.yaml"]
-          pattern: "queue"
+          pattern: "\\n        queue:\\n          type: string\\n          pattern"
+      - template: templates/configmaps.yaml
+        matchRegex:
+          path: data["request.yaml"]
+          pattern: "\\n        queue:\\n          type: string\\n          description: The queue tag echoed back"
 
-  - it: queue.fieldId null is the same as unset, so spec.queue cannot be set (never silently dropped)
+  - it: queue.fieldId null is the same as unset, so spec.queue cannot be set (never silently dropped); status.queue stays declared
     set:
       restDefinitions.request.enabled: true
       zendesk.baseUrl: https://krateo.zendesk.com
@@ -196,7 +200,11 @@ tests:
       - template: templates/configmaps.yaml
         notMatchRegex:
           path: data["request.yaml"]
-          pattern: "\\n        queue:\\n"
+          pattern: "\\n        queue:\\n          type: string\\n          pattern"
+      - template: templates/rd-request.yaml
+        contains:
+          path: spec.resource.additionalStatusFields
+          content: queue
 
   - it: queue.fieldId set adds the queue custom field on create, only when the CR has a queue
     template: templates/rd-request.yaml
