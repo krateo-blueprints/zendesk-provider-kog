@@ -63,7 +63,7 @@ components:
           pattern: '^[a-z0-9_-]{1,63}$'
           description: Support queue the request is routed to, set in the "Krateo queue" dropdown
             custom field. The value is the option's tag (e.g. openstack-support); a Zendesk trigger
-            assigns the group from that tag. Create-only, like every other field: sent once
+            assigns the group from that tag. Create-only, like every other field, sent once
             on create, never compared or re-sent, so editing it later changes nothing in Zendesk.
             An unknown tag is refused by Zendesk. Omit it to leave routing to Zendesk's defaults.
 {{- end }}
