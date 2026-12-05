@@ -69,6 +69,7 @@ Key fields:
      priority:       .priority                            (only when set)
      custom_fields:  [{id: <referenceFieldId>,     value: .krateo_reference},
                       {id: <requestKind.fieldId>,  value: <tag mapped from .kind, default Bug>}]
+                      + {id: <queue.fieldId>,      value: .queue}   (only when queue.fieldId is set AND the CR has queue)
      ticket_form_id: <ticketFormId>                       (only when ticketFormId is not null)
   }}
   ```
@@ -83,7 +84,8 @@ Key fields:
 - **`correlation.observe.responseTransform`**: applied to each item. It keeps `id`, `url`,
   `subject`, `description`, `status`, `priority`, `type`, `created_at`, `updated_at`; adds
   `krateo_reference` from the custom field with id `referenceFieldId` (in `custom_fields`
-  or `fields`; omitted when null or empty); and adds `html_url`
+  or `fields`; omitted when null or empty); adds `queue` the same way from the field with id
+  `queue.fieldId` (only when `queue.fieldId` is set); and adds `html_url`
   (`<zendesk.baseUrl>/hc/requests/<id>`) when `id` is a positive whole number.
 
 Requires the oasgen-provider / rest-dynamic-controller release that ships both
@@ -110,11 +112,12 @@ Spec fields (`RequestInput` in `assets/request.yaml`, plus `configurationRef`):
 | `description` | string (**required**, min length 1) | problem description, sent as the first comment |
 | `priority` | enum `low`/`normal`/`high`/`urgent` | applied by Zendesk only when the Priority field is editable by end users; otherwise discarded |
 | `kind` | enum `Bug`/`FeatureRequest`, default `Bug` | sent in the "Request kind" custom field as the tag mapped in `restDefinitions.request.requestKind.values` |
+| `queue` | string, pattern `^[a-z0-9_-]{1,63}$` | **only present on the CRD when `restDefinitions.request.queue.fieldId` is set.** The support queue, sent on create in the "Krateo queue" dropdown custom field; the value is the option's tag (e.g. `openstack-support`), and a Zendesk trigger assigns the group from it, because an end user cannot set `group_id`. Optional; create-only (never compared or re-sent, like every field but `krateo_reference`). An unknown tag is refused by Zendesk |
 | `krateo_reference` | string | correlation token, unique per request (e.g. the CR's `metadata.uid`). While empty the CR is held and nothing is filed. Changing it files a **new** request |
 
 Read-only, surfaced in `status` (projected from the matched list item): `id` (int64),
 `status` (`new`/`open`/`pending`/`hold`/`solved`/`closed`), `priority` (current; agents may
-change it after creation), `url` (API URL), `html_url` (the request's end-user page,
+change it after creation), `url` (API URL), `queue` (the tag read back from the custom field; always declared, empty when `queue.fieldId` is null), `html_url` (the request's end-user page,
 `<zendesk.baseUrl>/hc/requests/<id>`), `created_at`, `updated_at`.
 
 Behaviour:
@@ -148,6 +151,12 @@ Behaviour:
   `krateo.io/deletion-policy: orphan`. That policy states what a ZendeskRequest's Delete does anyway:
   Zendesk is never called.
 - **Held without a token.** An empty `krateo_reference` holds the CR; nothing is filed.
+- **Queue without a configured field.** With `queue.fieldId` null (the default) the generated CRD has
+  no `queue` property, so a CR that sets `spec.queue` is rejected by strict field validation
+  (`kubectl apply`) or has the field pruned by the API server; it never reaches Zendesk and is never
+  half-honoured. Set `queue.fieldId` to the "Krateo queue" field's id to enable it. Enabling or
+  changing the id after CRs exist does not file or alter anything for them. Switching routing off is an ordinary
+  `helm upgrade`: only `spec.queue` leaves the CRD, `status.queue` stays declared (empty).
 - **No drift.** Spec fields other than `krateo_reference` are never compared or re-sent, so
   editing `subject`, `kind` or `priority` after filing changes nothing in Zendesk.
 - **Delete** is a no-op that releases the finalizer: Zendesk is never called, and the

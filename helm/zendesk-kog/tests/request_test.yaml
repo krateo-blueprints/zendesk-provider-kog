@@ -160,3 +160,114 @@ tests:
       restDefinitions.request.requestKind.values.feature: ""
     asserts:
       - failedTemplate: {errorPattern: "values.bug and .feature are both required"}
+
+  - it: queue.fieldId unset (the default) sends no queue field, the CRD input has no queue property, and status.queue stays declared
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - template: templates/rd-request.yaml
+        notMatchRegex:
+          path: spec.resource.verbsDescription[0].requestTransform.inline
+          pattern: queue
+      - template: templates/rd-request.yaml
+        notMatchRegex:
+          path: spec.resource.verbsDescription[0].correlation.observe.responseTransform.inline
+          pattern: queue
+      - template: templates/rd-request.yaml
+        contains:
+          path: spec.resource.additionalStatusFields
+          content: queue
+      - template: templates/rd-request.yaml
+        equal:
+          path: spec.resource.excludedSpecFields
+          value: [queue]
+      - template: templates/configmaps.yaml
+        matchRegex:
+          path: data["request.yaml"]
+          pattern: "\\n        queue:\\n          type: string\\n          description: The queue tag echoed back"
+
+  - it: queue.fieldId null is the same as unset, so spec.queue cannot be set (never silently dropped); status.queue stays declared
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.queue.fieldId: null
+    asserts:
+      - template: templates/rd-request.yaml
+        notMatchRegex:
+          path: spec.resource.verbsDescription[0].requestTransform.inline
+          pattern: queue
+      - template: templates/rd-request.yaml
+        equal:
+          path: spec.resource.excludedSpecFields
+          value: [queue]
+      - template: templates/rd-request.yaml
+        contains:
+          path: spec.resource.additionalStatusFields
+          content: queue
+
+  - it: queue.fieldId set adds the queue custom field on create, only when the CR has a queue
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.referenceFieldId: 111
+      restDefinitions.request.requestKind: {fieldId: 222, values: {bug: b_tag, feature: f_tag}}
+      restDefinitions.request.ticketFormId: 333
+      restDefinitions.request.queue.fieldId: 444
+    asserts:
+      - equal:
+          path: spec.resource.verbsDescription[0].requestTransform.inline
+          value: |-
+            {request: (
+              {
+                comment: {body: .description},
+                custom_fields: ([
+                  {id: 111, value: .krateo_reference},
+                  {id: 222, value: ({"Bug":"b_tag","FeatureRequest":"f_tag"}[.kind // "Bug"])}
+                ]
+                  + (if (.queue // "") != "" then [{id: 444, value: .queue}] else [] end))
+              }
+              + (if (.subject // "") != "" then {subject: ("" + .subject)} else {} end)
+              + (if (.priority // "") != "" then {priority: .priority} else {} end)
+              + {ticket_form_id: 333}
+            )}
+      - contains:
+          path: spec.resource.additionalStatusFields
+          content: queue
+      - matchRegex:
+          path: spec.resource.verbsDescription[0].correlation.observe.responseTransform.inline
+          pattern: '== "444"'
+      - matchRegex:
+          path: spec.resource.verbsDescription[0].correlation.observe.responseTransform.inline
+          pattern: 'queue: \(\$queue \| tostring\)'
+
+  - it: queue.fieldId set puts an optional, tag-patterned queue on the CRD's input and read-back schemas
+    template: templates/configmaps.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.queue.fieldId: 444
+    asserts:
+      - matchRegex:
+          path: data["request.yaml"]
+          pattern: "\\n        queue:\\n          type: string\\n          pattern: '\\^\\[a-z0-9_-\\]\\{1,63\\}\\$'\\n"
+      - matchRegex:
+          path: data["request.yaml"]
+          pattern: "\\n        queue:\\n          type: string\\n          description: The queue tag echoed back"
+      - notMatchRegex:
+          path: data["request.yaml"]
+          pattern: "- description\\n      - queue"
+      - template: templates/rd-request.yaml
+        notExists:
+          path: spec.resource.excludedSpecFields
+
+  - it: refuses a negative queue field id
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+      restDefinitions.request.queue.fieldId: -5
+    asserts:
+      - failedTemplate:
+          errorPattern: "queue.fieldId"

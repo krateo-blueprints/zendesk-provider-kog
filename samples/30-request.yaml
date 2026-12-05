@@ -21,6 +21,7 @@ spec:
   subject: "Cluster prod-eu-1 unreachable"
   description: "The API server of prod-eu-1 times out since 09:40 UTC."
   priority: high
+  # queue: openstack-support   # optional; needs restDefinitions.request.queue.fieldId at install
   kind: Bug            # Bug (default) | FeatureRequest -> "Request kind" field
   # Correlation token, unique per request. Recommended: the CR's own
   # metadata.uid - create the CR with this field empty (it is HELD, nothing is

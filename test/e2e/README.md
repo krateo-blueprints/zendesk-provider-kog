@@ -18,6 +18,7 @@ kubectl -n $NS apply -f test/e2e/fake.yaml
 tmp=$(mktemp -d) && cp -R helm/zendesk-kog "$tmp/zk" && sed -i.bak 's/CHART_VERSION/0.0.0-e2e/g' "$tmp/zk/Chart.yaml"
 helm upgrade --install zendesk-kog "$tmp/zk" -n krateo-system \
   --set restDefinitions.request.enabled=true \
+  --set restDefinitions.request.queue.fieldId=31750999999001 \
   --set zendesk.baseUrl=http://fake-zendesk.$NS.svc.cluster.local:8080 \
   --set-string 'restDefinitions.request.subjectPrefix=[e2e] '
 # A fake bearer for the fake server (not a credential of any real service):
@@ -43,13 +44,14 @@ point: without this the suite passed while production refused every lookup. The 
 | `cap` | more pages than `listMaxPages` (install with `listMaxPages=2`) | not Ready, 0 POSTs |
 | `lost-response` | the POST is filed, then answered 500 | **exactly 1 POST**, still 1 after `LOST_HOLD` s (default 120), Ready=False `CreateOutcomeUnknown` |
 | `lost-connection` | the POST is filed, then the connection closes with no response | the same as `lost-response`, reached through a transport error |
+| `queue` | two CRs, one with `spec.queue: openstack-support`, one without (the chart installed with `queue.fieldId=31750999999001`, the id `cases.py` expects) | both Ready; exactly 2 POSTs; the first carries `{id: 31750999999001, value: openstack-support}` in `custom_fields`, the second has no such entry; `status.queue` reads back `openstack-support` for the first and is absent for the second |
 | `refused` | 422, and nothing stored | not Ready, at least one POST (retrying a true refusal is right), and **no copy of the request stored** |
 | `unauthorized` | 401 (an expired token), and nothing stored | as `refused`; also records which branch a 401 takes |
 | `forbidden` | 403 with no rate-limit headers, and nothing stored | as `refused`; records the AuthorizationDenied branch (oasgen-provider #783) |
 | `revoked-on-post` | the token Secret holds a revoked token; the fake 401s it on POST only; after 90 s the Secret is rotated back | retried while revoked (>= 2 rejected POSTs), never `CreateOutcomeUnknown`, nothing stored; after the rotation: Ready, exactly 1 copy, 1 accepted POST; then deletes under the **default** policy |
 | `revoked-on-all` | the same, with the token rejected on every call (what an expired token looks like) | as above, except the lookup fails first, so no POST is sent while revoked |
 | `revoked-delete` | the token stays revoked; the CR is deleted after 90 s | the delete completes under the default policy (no orphan), and nothing is stored |
-| `forbidden-delete` | 403 with no rate-limit headers, default deletion policy | `AuthorizationDenied` after exactly 1 POST, nothing stored, and the CR deletes |
+| `forbidden-delete` | 403 with no rate-limit headers, default deletion policy | `AuthorizationDenied`; exactly 1 POST before the first resync boundary, then one re-probe POST per controller resync tick (start + n x `REST_CONTROLLER_RESYNC_INTERVAL`), never in between (a credential rotation clears a 403 at the next resync); nothing stored; the CR deletes. Needs `RESYNC_SECONDS` in the environment, equal to the interval the install set (`rdc.env.REST_CONTROLLER_RESYNC_INTERVAL` on oasgen-provider; CI uses 120 s) |
 
 The token cases rotate the `zendesk-request-token` Secret between two fake values, so they also
 prove the controller picks up a rotated token. They always restore the original value.
