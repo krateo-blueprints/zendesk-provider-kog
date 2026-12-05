@@ -178,10 +178,10 @@ tests:
         contains:
           path: spec.resource.additionalStatusFields
           content: queue
-      - template: templates/configmaps.yaml
-        notMatchRegex:
-          path: data["request.yaml"]
-          pattern: "\\n        queue:\\n          type: string\\n          pattern"
+      - template: templates/rd-request.yaml
+        equal:
+          path: spec.resource.excludedSpecFields
+          value: [queue]
       - template: templates/configmaps.yaml
         matchRegex:
           path: data["request.yaml"]
@@ -197,10 +197,10 @@ tests:
         notMatchRegex:
           path: spec.resource.verbsDescription[0].requestTransform.inline
           pattern: queue
-      - template: templates/configmaps.yaml
-        notMatchRegex:
-          path: data["request.yaml"]
-          pattern: "\\n        queue:\\n          type: string\\n          pattern"
+      - template: templates/rd-request.yaml
+        equal:
+          path: spec.resource.excludedSpecFields
+          value: [queue]
       - template: templates/rd-request.yaml
         contains:
           path: spec.resource.additionalStatusFields
@@ -258,6 +258,9 @@ tests:
       - notMatchRegex:
           path: data["request.yaml"]
           pattern: "- description\\n      - queue"
+      - template: templates/rd-request.yaml
+        notExists:
+          path: spec.resource.excludedSpecFields
 
   - it: refuses a negative queue field id
     template: templates/rd-request.yaml

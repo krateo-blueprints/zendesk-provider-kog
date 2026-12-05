@@ -19,7 +19,12 @@ echo "== oasgen-provider $OAS_VERSION"
 K create namespace krateo-system
 K create namespace "$NS"
 helm upgrade --install oasgen-crds "$OCI/oasgen-provider-crds" --version "$OAS_VERSION" -n krateo-system --wait --timeout 3m || fail "oasgen CRDs"
-helm upgrade --install oasgen "$OCI/oasgen-provider" --version "$OAS_VERSION" -n krateo-system --wait --timeout 5m || fail "oasgen-provider"
+# The generated controllers resync on a fixed interval; set it explicitly so the 403 re-probe timing the
+# forbidden-delete case asserts cannot drift with a default.
+export RESYNC_SECONDS=120
+echo "resync interval: ${RESYNC_SECONDS}s (rdc.env.REST_CONTROLLER_RESYNC_INTERVAL)"
+helm upgrade --install oasgen "$OCI/oasgen-provider" --version "$OAS_VERSION" -n krateo-system \
+  --set-string "rdc.env.REST_CONTROLLER_RESYNC_INTERVAL=${RESYNC_SECONDS}s" --wait --timeout 5m || fail "oasgen-provider"
 
 K -n "$NS" create configmap fake-zendesk --from-file=fake_zendesk.py=test/e2e/fake_zendesk.py || fail "fake configmap"
 K -n "$NS" apply -f test/e2e/fake.yaml || fail "fake apply"

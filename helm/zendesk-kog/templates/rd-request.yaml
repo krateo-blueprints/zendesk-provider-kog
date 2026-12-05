@@ -31,7 +31,7 @@
 {{- end }}
 {{- /*
   The optional "Krateo queue" dropdown custom field (queue.fieldId). Null/unset = the chart does not
-  route by queue: the OAS input schema then has no `queue` property (see assets/request.yaml), so the CRD does
+  route by queue: excludedSpecFields drops `queue` from the generated CRD, so it does
   not accept spec.queue and no program mentions it. status.queue (additionalStatusFields and the read-back
   schema) is declared either way, empty when unrouted, because additionalStatusFields is append-only.
 */ -}}
@@ -71,6 +71,11 @@ spec:
     #   - an empty krateo_reference HOLDS the CR (nothing is filed).
     #   - delete is a no-op that releases the finalizer: Zendesk is never called, the request stays.
     # Status is projected from the matched list item.
+    {{- if not (gt $queueField 0) }}
+    # No routing configured: spec.queue is dropped from the generated CRD (mutable, unlike additionalStatusFields).
+    excludedSpecFields:
+      - queue
+    {{- end }}
     additionalStatusFields:
       - id
       - status

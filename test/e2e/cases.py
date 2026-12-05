@@ -256,9 +256,26 @@ def token_case(name):
     return res["pass"]
 
 
+def controller_resync():
+    """(start epoch, resync seconds) of the running request controller, from its own 'Starting.' log line.
+    The informer resync is global to the controller, so a re-probe lands on start + n * resync."""
+    import datetime as dt
+    out = k("-n", "krateo-system", "logs", "deploy/zendesk-kog-request-controller")
+    for line in out.splitlines():
+        if '"msg":"Starting."' in line:
+            j = json.loads(line)
+            ts = dt.datetime.fromisoformat(j["timestamp"][:26].rstrip("Z") + "+00:00").timestamp()
+            return ts, j["resyncInterval"] / 1e9
+    raise SystemExit("controller 'Starting.' line not found")
+
+
 def forbidden_delete(name):
-    """403 (no rate-limit headers) with the default deletion policy: AuthorizationDenied after one
-    POST, no retry, and the CR deletes."""
+    """403 (no rate-limit headers) with the default deletion policy: AuthorizationDenied after exactly
+    ONE POST before the first resync boundary; the controller re-probes a denied verb at each resync
+    (a credential rotation clears a 403 without a spec change), so every later POST must land on a
+    resync tick (start + n * resync, +- TOL), at most one per tick, and none in between. The resync is
+    set explicitly by the CI install (RESYNC_SECONDS) and checked against what the controller reports."""
+    TOL = 5.0
     token = "tok-forbidden-delete"
     k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
     admin("POST", "/_admin/reset", {"fill": 250, "force_cursor": FORCE, "refuse_post": 403})
@@ -267,14 +284,28 @@ def forbidden_delete(name):
     time.sleep(TOKEN_HOLD)
     _, c = conds(name)
     ready = c.get("Ready", {})
-    _, gets, posts = calls()
+    log, gets, posts = calls()
+    now = time.time()
+    start, resync = controller_resync()
+    want = os.environ.get("RESYNC_SECONDS")
+    ptimes = sorted(e["t"] for e in posts)
+    ticks = lambda t: round((t - start) / resync)
+    off_tick = [round(t - (start + ticks(t) * resync), 1) for t in ptimes[1:]]
+    first_boundary = start + (int((ptimes[0] - start) // resync) + 1) * resync if ptimes else None
+    before_boundary = sum(1 for t in ptimes if first_boundary and t < first_boundary - TOL)
+    elapsed_ticks = [n for n in range(1, 10_000) if ptimes and ptimes[0] + TOL < start + n * resync <= now - TOL]
     res = {"case": name, "ready": ready.get("status"), "reason": ready.get("reason"),
            "message": (ready.get("message") or "")[:300], "posts": len(posts),
-           "stored": stored_copies(token)}
+           "stored": stored_copies(token), "resync_seconds": resync,
+           "post_offsets_from_start": [round(t - start, 1) for t in ptimes],
+           "later_post_offsets_from_tick": off_tick, "ticks_elapsed_after_first_post": len(elapsed_ticks)}
     res["delete"] = delete_default_policy(name)
     checks = {"authorization_denied": ready.get("reason") == "AuthorizationDenied",
-              "one_post": len(posts) == 1, "nothing_stored": res["stored"] == 0,
-              "deletable": res["delete"]["deleted"]}
+              "resync_is_the_configured_one": want is not None and resync == float(want),
+              "exactly_one_post_before_first_resync": before_boundary == 1,
+              "later_posts_on_ticks": all(abs(o) <= TOL for o in off_tick),
+              "one_post_per_elapsed_tick": len(ptimes) - 1 == len(elapsed_ticks),
+              "nothing_stored": res["stored"] == 0, "deletable": res["delete"]["deleted"]}
     res["checks"] = checks
     res["pass"] = all(checks.values())
     print(json.dumps(res))

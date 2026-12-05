@@ -51,7 +51,7 @@ point: without this the suite passed while production refused every lookup. The 
 | `revoked-on-post` | the token Secret holds a revoked token; the fake 401s it on POST only; after 90 s the Secret is rotated back | retried while revoked (>= 2 rejected POSTs), never `CreateOutcomeUnknown`, nothing stored; after the rotation: Ready, exactly 1 copy, 1 accepted POST; then deletes under the **default** policy |
 | `revoked-on-all` | the same, with the token rejected on every call (what an expired token looks like) | as above, except the lookup fails first, so no POST is sent while revoked |
 | `revoked-delete` | the token stays revoked; the CR is deleted after 90 s | the delete completes under the default policy (no orphan), and nothing is stored |
-| `forbidden-delete` | 403 with no rate-limit headers, default deletion policy | `AuthorizationDenied` after exactly 1 POST, nothing stored, and the CR deletes |
+| `forbidden-delete` | 403 with no rate-limit headers, default deletion policy | `AuthorizationDenied`; exactly 1 POST before the first resync boundary, then one re-probe POST per controller resync tick (start + n x `REST_CONTROLLER_RESYNC_INTERVAL`), never in between (a credential rotation clears a 403 at the next resync); nothing stored; the CR deletes. Needs `RESYNC_SECONDS` in the environment, equal to the interval the install set (`rdc.env.REST_CONTROLLER_RESYNC_INTERVAL` on oasgen-provider; CI uses 120 s) |
 
 The token cases rotate the `zendesk-request-token` Secret between two fake values, so they also
 prove the controller picks up a rotated token. They always restore the original value.

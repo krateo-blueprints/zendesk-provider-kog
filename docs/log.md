@@ -19,8 +19,8 @@ user cannot set `group_id`, so `spec.queue` (a Zendesk-tag-shaped string, `^[a-z
 `custom_fields` on create, and read back from the stored request into `status.queue`. The field id is the
 chart value `restDefinitions.request.queue.fieldId`, null by default.
 
-Decision: with `fieldId` null the `queue` property is left out of the OAS asset, hence out of the
-generated CRD, rather than accepted and ignored. A CR cannot be inspected at render time, so the choice
+Decision: with `fieldId` null the RestDefinition's `excludedSpecFields: [queue]` leaves `queue` out of the
+generated CRD's spec, rather than accepting and ignoring it (the OAS asset always declares it). A CR cannot be inspected at render time, so the choice
 is between a value that silently vanishes and a property that does not exist; the CRD is the only
 refusal point this chart controls without adding a controller. Create-only, like the other fields.
 `status.queue` is the exception: it is declared in `additionalStatusFields` and the read-back schema whether or
