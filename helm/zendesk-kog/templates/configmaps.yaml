@@ -27,3 +27,16 @@ data:
   comments.yaml: |
 {{ tpl (.Files.Get "assets/comments.yaml") . | indent 4 }}
 {{- end }}
+
+{{- if .Values.restDefinitions.history.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-history
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+data:
+  history.yaml: |
+{{ tpl (.Files.Get "assets/history.yaml") . | indent 4 }}
+{{- end }}

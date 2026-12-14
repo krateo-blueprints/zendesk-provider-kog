@@ -1,0 +1,65 @@
+openapi: 3.0.3
+info:
+  title: Zendesk ticket audits - Request status history (KOG subset, read-only, delegated)
+  version: v1
+  description: Declares the SHAPE of ZendeskRequestHistory; it is never called. Observation is delegated
+    (observeApiRef) to a Snowplow RESTAction that (1) resolves spec.requestRef, the NAME of a
+    ZendeskRequest in the SAME namespace, to its Zendesk id and (2) reads GET /api/v2/tickets/{id}/audits
+    with a separate read-only agent credential held only in the RESTAction's endpoint Secret. The path
+    below exists so the generator derives spec.requestRef and the status schema; no controller calls it.
+servers:
+- url: '{{ .Values.zendesk.baseUrl }}'
+paths:
+  /history/{requestRef}:
+    get:
+      operationId: getRequestHistory
+      summary: The status history of one ZendeskRequest (shape only; observation is delegated)
+      tags:
+      - history
+      parameters:
+      - name: requestRef
+        in: path
+        required: true
+        description: Name of a ZendeskRequest in the SAME namespace as this resource. The Zendesk id is
+          read from that resource's status.id; a raw ticket id is not accepted.
+        schema:
+          type: string
+          pattern: '^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$'
+          maxLength: 253
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestHistory'
+security: []
+components:
+  schemas:
+    StatusChange:
+      type: object
+      properties:
+        at:
+          type: string
+          description: When the status changed (the audit's created_at).
+        from:
+          type: string
+          description: The previous status (empty for the first status, set when the request was created).
+        to:
+          type: string
+          description: The new status (new, open, pending, hold, solved, closed).
+    RequestHistory:
+      type: object
+      properties:
+        request_id:
+          type: integer
+          format: int64
+          description: The Zendesk id resolved from the ZendeskRequest's status.id.
+        changes:
+          type: array
+          description: Status changes, oldest first. Only at, from and to - never the author or any other audit field.
+          items:
+            $ref: '#/components/schemas/StatusChange'
+        truncated:
+          type: boolean
+          description: True when the ticket has more audits than the pages read (older or newer changes may be missing).

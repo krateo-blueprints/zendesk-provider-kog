@@ -72,6 +72,23 @@ restDefinitions:
     # page[size] of the one page read, in [1, 100]. status.has_more says when older comments exist.
     pageSize: 100
 
+  # The status history of one ZendeskRequest, read-only. Zendesk's ticket audits are agent-only, so this
+  # kind needs a SEPARATE read-only agent credential, held ONLY in the Endpoint Secret named below
+  # (keys server-url, and the credential as token or username/password). This chart never creates,
+  # reads or embeds it. Observation is delegated to a Snowplow RESTAction (observeApiRef), so the
+  # oasgen-provider's controller needs URL_SNOWPLOW, URL_AUTHN and the projected authn token. The
+  # ticket id is resolved from the ZendeskRequest NAMED by spec.requestRef in the SAME namespace, never
+  # taken from the caller. Off by default.
+  history:
+    enabled: false
+    kind: ZendeskRequestHistory
+    # Endpoint Secret (snowplow) the RESTAction dials: server-url + the agent credential.
+    endpointRef:
+      name: ""
+      namespace: ""
+    # Audit pages (100 audits each) read per request, in [1, 10]. status.truncated says the cap cut it.
+    maxPages: 5
+
 # Kubernetes API group the generated CRDs register under. The request kind is
 # served at <group>/v2 (oasgen takes the version from the OAS asset's
 # info.version); its Configuration kind at <group>/v1alpha1.

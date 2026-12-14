@@ -1,0 +1,106 @@
+{{- /*
+  The read-only status-history kind (ZendeskRequestHistory) and the Snowplow RESTAction that observes it.
+  It uses a SEPARATE read-only agent credential (Zendesk's ticket audits are agent-only), held ONLY in the
+  Endpoint Secret the RESTAction names: this chart never creates, reads or embeds it, and no CR carries it.
+  Opt-in: off by default.
+*/ -}}
+{{- if .Values.restDefinitions.history.enabled }}
+{{- $rd := .Values.restDefinitions.history }}
+{{- $base := toString (.Values.zendesk.baseUrl | default "") }}
+{{- if not (regexMatch "^https?://[^/?#]+$" $base) }}
+{{- fail (printf "restDefinitions.history.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash, got %q" $base) }}
+{{- end }}
+{{- $ep := $rd.endpointRef | default dict }}
+{{- if not (and $ep.name $ep.namespace) }}
+{{- fail "restDefinitions.history.enabled requires restDefinitions.history.endpointRef.{name,namespace}: the Endpoint Secret (server-url + the read-only agent credential) the RESTAction dials. This chart never creates it" }}
+{{- end }}
+{{- $pages := int64 ($rd.maxPages | default 5) }}
+{{- if or (lt $pages 1) (gt $pages 10) }}
+{{- fail (printf "restDefinitions.history.maxPages must be in [1, 10], got %d" $pages) }}
+{{- end }}
+{{- $reqGroupVersion := printf "%s/v2" $.Values.resourceGroup }}
+{{- $reqPlural := "zendeskrequests" }}
+apiVersion: ogen.krateo.io/v1alpha1
+kind: RestDefinition
+metadata:
+  name: {{ .Release.Name }}-history
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+  {{- if .Values.verbose }}
+  annotations:
+    krateo.io/connector-verbose: "true"
+  {{- end }}
+spec:
+  oasPath: configmap://{{ .Release.Namespace }}/{{ .Release.Name }}-history/history.yaml
+  resourceGroup: {{ .Values.resourceGroup }}
+  resource:
+    kind: {{ $rd.kind }}
+    identifiers:
+      - requestRef
+    additionalStatusFields:
+      - request_id
+      - changes
+      - truncated
+    # Observation is DELEGATED: the controller calls the RESTAction (via snowplow, under its own identity)
+    # each reconcile and projects its result into status. There is no create, update, delete or dispatch
+    # verb, so nothing is ever written to Zendesk; the get verb in the OAS only describes the shape.
+    observeApiRef:
+      name: {{ .Release.Name }}-request-history
+      namespace: {{ .Release.Namespace }}
+    verbsDescription:
+      - action: get
+        method: GET
+        path: /history/{requestRef}
+---
+apiVersion: templates.krateo.io/v1
+kind: RESTAction
+metadata:
+  name: {{ .Release.Name }}-request-history
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+spec:
+  # status: only the resolved id, the status changes (at/from/to) and whether the page cap cut the read.
+  filter: |-
+    {
+      request_id: (.request.id // null),
+      changes: [ {{ range $i := until (int $pages) }}{{ if $i }}, {{ end }}(.audits{{ add $i 1 }}[]? | .changes[]?){{ end }} ],
+      truncated: ([.audits{{ $pages }}[]? | .has_more] | any(. == true))
+    }
+  api:
+    # 1. SCOPE CHECK. The ticket id is never taken from the history resource: it is read from the
+    # ZendeskRequest NAMED by spec.requestRef in the history resource's OWN namespace (.namespace is the
+    # controller's own value, never user input). A name that does not exist there (another namespace's
+    # request, a typo, a raw id) yields no id, so every later step iterates over nothing and Zendesk is
+    # never called. requestRef is also reduced to DNS-1123 characters so it cannot alter the path.
+    - name: request
+      path: ${ "/apis/{{ $reqGroupVersion }}/namespaces/" + (.namespace | gsub("[^a-z0-9.-]"; "")) + "/{{ $reqPlural }}/" + ((.spec.requestRef // "") | gsub("[^a-z0-9.-]"; "")) }
+      continueOnError: true
+      filter: '{id: (.status.id // null)}'
+{{- range $i := until (int $pages) }}
+{{- $n := add $i 1 }}
+    - name: audits{{ $n }}
+      dependsOn:
+        name: {{ if eq $i 0 }}request{{ else }}audits{{ $i }}{{ end }}
+        {{- if eq $i 0 }}
+        iterator: '[ .request | select(type == "object") | select((.id | type) == "number" and .id > 0 and .id == (.id | floor)) | {id: (.id | floor), cursor: ""} ]'
+        {{- else }}
+        iterator: '[ .audits{{ $i }}[]? | select(.has_more == true and (.cursor | type) == "string" and .cursor != "") | {id: .id, cursor: .cursor} ]'
+        {{- end }}
+      path: ${ "/api/v2/tickets/" + (.id | tostring) + "/audits?page[size]=100" + (if .cursor != "" then "&page[after]=" + (.cursor | @uri) else "" end) }
+      endpointRef:
+        name: {{ $ep.name }}
+        namespace: {{ $ep.namespace }}
+      # Only the status changes survive: no author, no comment body, no other audit event.
+      filter: |-
+        {
+          id: (.audits[0].ticket_id // null),
+          has_more: (.meta.has_more // false),
+          cursor: (.meta.after_cursor // ""),
+          changes: [ (.audits // [])[] | .created_at as $at | (.events // [])[]
+                     | select(.type == "Create" or .type == "Change")
+                     | select(.field_name == "status")
+                     | {at: $at, from: ((.previous_value // "") | tostring), to: ((.value // "") | tostring)} ]
+        }
+{{- end }}
+{{- end }}

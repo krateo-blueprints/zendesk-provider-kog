@@ -49,6 +49,11 @@ Admin hooks (no auth, test only):
   documented cursor shape ({"comments": [...], "meta": {"has_more", "after_cursor"}}), honours
   page[size] and sort_order (asc|desc), and carries fields the portal must never see projected
   (email, a name, an attachment) so a projection that leaks them fails the test.
+  audits: {"<ticket id>": N} seeds N audits for that ticket (each: one status Change event plus noise a
+  projection must drop: author_id, a comment event with a body, a Notification event, an email in `via`).
+  GET /api/v2/tickets/<id>/audits is AGENT-ONLY, as in Zendesk: the end-user token (anything but
+  AGENT_TOKEN, "fake-agent-token") is answered 403. Cursor pagination as the other endpoints; every call
+  is logged with who = "agent" | "other" so a test can count audit calls and prove which credential made them.
   GET  /_admin/log    -> list of recorded calls since the last reset
   GET  /_admin/store  -> every stored request
 """
@@ -58,6 +63,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 LOCK = threading.Lock()
+AGENT_TOKEN = "fake-agent-token"
 STATE = {}
 
 
@@ -86,6 +92,7 @@ def reset(cfg):
                   "lose_post_response": cfg.get("lose_post_response"),
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
+                  "audits": {int(k): int(v) for k, v in (cfg.get("audits") or {}).items()},
                   "comments": {int(k): int(v) for k, v in (cfg.get("comments") or {}).items()},
                   "foreign": [int(x) for x in (cfg.get("foreign") or [])],
                   "revoked_bearer": cfg.get("revoked_bearer"), "revoked_on": cfg.get("revoked_on", "post")})
@@ -147,6 +154,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, STATE["items"])
             if u.path == "/healthz":
                 return self.send(200, {"ok": True})
+            ma = re.fullmatch(r"/api/v2/tickets/(\d+)/audits", u.path)
+            if ma:
+                return self.audits(int(ma.group(1)))
             m = re.fullmatch(r"/api/v2/requests/(\d+)/comments", u.path)
             if m:
                 return self.comments(int(m.group(1)))
@@ -187,6 +197,38 @@ class H(BaseHTTPRequestHandler):
             elif STATE["final"] == "present":
                 meta["after_cursor"] = f"c{end}"  # stale cursor on the last page
             return self.send(200, {"requests": chunk, "meta": meta, "links": {}})
+
+    def audits(self, tid):
+        u, bearer = self.record()
+        STATE["log"][-1]["who"] = "agent" if self.headers.get("Authorization") == f"Bearer {AGENT_TOKEN}" else "other"
+        if not accept_ok(self.headers.get("Accept")):
+            return self.send(415, {"error": "Unsupported Media Type"})
+        if not bearer:
+            return self.send(401, {"error": "Couldn't authenticate you"})
+        if STATE["log"][-1]["who"] != "agent":
+            return self.send(403, {"error": "Forbidden", "description": "You do not have access to this page"})
+        total = STATE["audits"].get(tid)
+        if total is None:
+            return self.send(404, {"error": "RecordNotFound"})
+        flow = ["new", "open", "pending", "open", "solved"]
+        allc = []
+        for i in range(total):
+            frm, to = (None, "new") if i == 0 else (flow[(i - 1) % 5], flow[i % 5])
+            ev = [{"id": 1, "type": "Create" if i == 0 else "Change", "field_name": "status",
+                   "value": to, "previous_value": frm},
+                  {"id": 2, "type": "Comment", "body": "private note body", "public": False, "author_id": 888},
+                  {"id": 3, "type": "Notification", "recipients": [777], "body": "mail body"}]
+            allc.append({"id": 7000 + i, "ticket_id": tid, "author_id": 888, "created_at": f"2026-12-01T10:{i % 60:02d}:00Z",
+                         "via": {"channel": "web", "source": {"from": {"address": "agent@example.test"}}}, "events": ev})
+        q = parse_qs(u.query)
+        size = int(q.get("page[size]", ["100"])[0])
+        start = int(q["page[after]"][0][1:]) if "page[after]" in q else 0
+        chunk = allc[start:start + size]
+        end = start + len(chunk)
+        meta = {"has_more": end < total}
+        if end < total:
+            meta["after_cursor"] = f"c{end}"
+        return self.send(200, {"audits": chunk, "meta": meta, "links": {}})
 
     def comments(self, rid):
         u, bearer = self.record()

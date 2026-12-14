@@ -47,3 +47,8 @@ jobs:
             helm unittest "$tmp/$c"; n=$((n+1))
           done
           [ "$n" -ge 1 ] || { echo "::error::no chart with tests found"; exit 1; }
+      - name: ZendeskRequestHistory scope check, logic level (no cluster)
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || pip install --quiet pyyaml
+          python3 hack/history-ra-logic.py

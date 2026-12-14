@@ -143,6 +143,45 @@
               "default": 100
             }
           }
+        },
+        "history": {
+          "type": "object",
+          "title": "Request status history (read-only, agent credential)",
+          "description": "The status history (at/from/to) of one ZendeskRequest, read from Zendesk ticket audits with a separate read-only agent credential held only in the Endpoint Secret named by endpointRef. Observation is delegated to a Snowplow RESTAction.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": false
+            },
+            "kind": {
+              "type": "string",
+              "title": "Kind",
+              "default": "ZendeskRequestHistory"
+            },
+            "endpointRef": {
+              "type": "object",
+              "title": "Endpoint Secret",
+              "description": "Snowplow Endpoint Secret (server-url + agent credential) the RESTAction dials. Never created by this chart.",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "default": ""
+                },
+                "namespace": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
+            },
+            "maxPages": {
+              "type": "integer",
+              "title": "Max audit pages",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 5
+            }
+          }
         }
       }
     },

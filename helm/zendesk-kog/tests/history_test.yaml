@@ -1,0 +1,102 @@
+suite: zendesk-kog history kind (read-only, delegated, agent credential only in the endpoint Secret)
+templates:
+  - templates/rd-history.yaml
+  - templates/configmaps.yaml
+release:
+  name: zendesk-kog
+  namespace: krateo-system
+tests:
+  - it: renders nothing by default
+    template: templates/rd-history.yaml
+    set:
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: fails closed without the endpoint Secret reference
+    template: templates/rd-history.yaml
+    set:
+      restDefinitions.history.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - failedTemplate: {errorPattern: "endpointRef"}
+
+  - it: is read-only and delegated, no verb but the shape-only get
+    template: templates/rd-history.yaml
+    documentIndex: 0
+    set: &on
+      restDefinitions.history.enabled: true
+      restDefinitions.history.endpointRef: {name: zendesk-agent, namespace: krateo-system}
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - equal: {path: spec.resource.kind, value: ZendeskRequestHistory}
+      - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: get}
+      - equal: {path: spec.resource.observeApiRef, value: {name: zendesk-kog-request-history, namespace: krateo-system}}
+      - equal: {path: spec.resource.identifiers, value: [requestRef]}
+      - equal: {path: spec.resource.additionalStatusFields, value: [request_id, changes, truncated]}
+      - notExists: {path: spec.resource.createApiRef}
+      - notExists: {path: spec.resource.updateApiRef}
+      - notExists: {path: spec.resource.deleteApiRef}
+
+  - it: the RESTAction resolves the ticket id from the ZendeskRequest named in the SAME namespace
+    template: templates/rd-history.yaml
+    documentIndex: 1
+    set: *on
+    asserts:
+      - isKind: {of: RESTAction}
+      - matchRegex:
+          path: spec.api[0].path
+          pattern: 'namespaces/" \+ \(\.namespace \| gsub\("\[\^a-z0-9\.-\]"; ""\)\) \+ "/zendeskrequests/" \+ \(\(\.spec\.requestRef // ""\) \| gsub'
+      - equal: {path: "spec.api[0].name", value: request}
+      - notExists: {path: "spec.api[0].endpointRef"}
+      - matchRegex:
+          path: spec.api[1].dependsOn.iterator
+          pattern: 'select\(type == "object"\)'
+
+  - it: only the audit steps dial the agent endpoint, and only with GET (no verb, no payload)
+    template: templates/rd-history.yaml
+    documentIndex: 1
+    set: *on
+    asserts:
+      - lengthEqual: {path: spec.api, count: 6}
+      - equal: {path: "spec.api[1].endpointRef", value: {name: zendesk-agent, namespace: krateo-system}}
+      - equal: {path: "spec.api[5].endpointRef", value: {name: zendesk-agent, namespace: krateo-system}}
+      - notExists: {path: "spec.api[1].verb"}
+      - notExists: {path: "spec.api[1].payload"}
+      - notExists: {path: "spec.api[1].headers"}
+
+  - it: maxPages sets the number of audit pages
+    template: templates/rd-history.yaml
+    documentIndex: 1
+    set:
+      restDefinitions.history.enabled: true
+      restDefinitions.history.maxPages: 2
+      restDefinitions.history.endpointRef: {name: zendesk-agent, namespace: krateo-system}
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - lengthEqual: {path: spec.api, count: 3}
+
+  - it: the schema refuses more than 10 pages
+    template: templates/rd-history.yaml
+    set:
+      restDefinitions.history.enabled: true
+      restDefinitions.history.maxPages: 11
+      restDefinitions.history.endpointRef: {name: zendesk-agent, namespace: krateo-system}
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - failedTemplate: {errorPattern: "maxPages.*maximum"}
+
+  - it: no credential in any rendered object; the OAS names no security scheme and only a GET path
+    template: templates/configmaps.yaml
+    set: *on
+    documentSelector:
+      path: metadata.name
+      value: zendesk-kog-history
+    asserts:
+      - notMatchRegex:
+          path: data["history.yaml"]
+          pattern: "bearerAuth|securitySchemes|\\n    (post|put|patch|delete):"
+      - matchRegex:
+          path: data["history.yaml"]
+          pattern: "pattern: '\\^\\[a-z0-9\\]"
