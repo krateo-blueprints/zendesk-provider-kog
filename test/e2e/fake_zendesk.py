@@ -43,10 +43,16 @@ Admin hooks (no auth, test only):
   force_cursor is a TEST-ONLY DEVIATION from Zendesk: it answers in cursor mode (page size 100)
   even when page[size] is absent, so the controller's walk can be measured against a client that
   cannot send page[size]. Results obtained with it say nothing about real Zendesk.
+  comments: {"<request id>": N} seeds N public comments for that request (newest id last);
+  foreign: [ids] are requests the token's user does NOT own: their comments answer 404, as Zendesk
+  answers an end user asking for someone else's request. GET /api/v2/requests/<id>/comments serves the
+  documented cursor shape ({"comments": [...], "meta": {"has_more", "after_cursor"}}), honours
+  page[size] and sort_order (asc|desc), and carries fields the portal must never see projected
+  (email, a name, an attachment) so a projection that leaks them fails the test.
   GET  /_admin/log    -> list of recorded calls since the last reset
   GET  /_admin/store  -> every stored request
 """
-import time, json, socket, sys, threading
+import re, time, json, socket, sys, threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -80,6 +86,8 @@ def reset(cfg):
                   "lose_post_response": cfg.get("lose_post_response"),
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
+                  "comments": {int(k): int(v) for k, v in (cfg.get("comments") or {}).items()},
+                  "foreign": [int(x) for x in (cfg.get("foreign") or [])],
                   "revoked_bearer": cfg.get("revoked_bearer"), "revoked_on": cfg.get("revoked_on", "post")})
 
 
@@ -139,6 +147,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, STATE["items"])
             if u.path == "/healthz":
                 return self.send(200, {"ok": True})
+            m = re.fullmatch(r"/api/v2/requests/(\d+)/comments", u.path)
+            if m:
+                return self.comments(int(m.group(1)))
             if u.path != "/api/v2/requests":
                 return self.send(404, {"error": "InvalidEndpoint"})
             u, bearer = self.record()
@@ -176,6 +187,36 @@ class H(BaseHTTPRequestHandler):
             elif STATE["final"] == "present":
                 meta["after_cursor"] = f"c{end}"  # stale cursor on the last page
             return self.send(200, {"requests": chunk, "meta": meta, "links": {}})
+
+    def comments(self, rid):
+        u, bearer = self.record()
+        if not accept_ok(self.headers.get("Accept")):
+            return self.send(415, {"error": "Unsupported Media Type"})
+        if not bearer:
+            return self.send(401, {"error": "Couldn't authenticate you"})
+        if rid in STATE["foreign"] or rid not in STATE["comments"]:
+            return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
+        q = parse_qs(u.query)
+        total = STATE["comments"][rid]
+        allc = [{"id": 9000 + i, "author_id": 777 if i % 2 == 0 else 888, "body": f"c{i}",
+                 "plain_body": f"comment {i}", "html_body": f"<p>comment {i}</p>", "public": True,
+                 "created_at": f"2026-12-01T10:{i % 60:02d}:00Z", "via": {"channel": "web"},
+                 "author": {"name": "Secret Name", "email": "secret@example.test"},
+                 "attachments": [{"file_name": "leak.txt"}]} for i in range(total)]
+        if q.get("sort_order", ["asc"])[0] == "desc":
+            allc.reverse()
+        if "page[size]" not in q:
+            return self.send(200, {"comments": allc, "next_page": None, "previous_page": None, "count": total})
+        size = int(q["page[size]"][0])
+        if not 1 <= size <= 100:
+            return self.send(400, {"error": "InvalidPaginationParameter"})
+        start = int(q["page[after]"][0][1:]) if "page[after]" in q else 0
+        chunk = allc[start:start + size]
+        end = start + len(chunk)
+        meta = {"has_more": end < total}
+        if end < total:
+            meta["after_cursor"] = f"c{end}"
+        return self.send(200, {"comments": chunk, "meta": meta, "links": {}})
 
     def do_POST(self):
         u = urlparse(self.path)

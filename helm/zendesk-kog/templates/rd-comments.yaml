@@ -1,0 +1,62 @@
+{{- /*
+  The read-only comments kind: the public replies of one request, for the portal's request page.
+  Off switch is real here (the request kind is the chart's required definition, this one is optional).
+*/ -}}
+{{- if .Values.restDefinitions.comments.enabled }}
+{{- $rd := .Values.restDefinitions.comments }}
+{{- $base := toString (.Values.zendesk.baseUrl | default "") }}
+{{- if not (regexMatch "^https?://[^/?#]+$" $base) }}
+{{- fail (printf "restDefinitions.comments.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://krateo.zendesk.com), got %q" $base) }}
+{{- end }}
+{{- $size := int64 ($rd.pageSize | default 100) }}
+{{- if or (lt $size 1) (gt $size 100) }}
+{{- fail (printf "restDefinitions.comments.pageSize must be in [1, 100] (Zendesk's page[size] maximum), got %d" $size) }}
+{{- end }}
+apiVersion: ogen.krateo.io/v1alpha1
+kind: RestDefinition
+metadata:
+  name: {{ .Release.Name }}-comments
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+  {{- if .Values.verbose }}
+  annotations:
+    krateo.io/connector-verbose: "true"
+  {{- end }}
+spec:
+  oasPath: configmap://{{ .Release.Namespace }}/{{ .Release.Name }}-comments/comments.yaml
+  resourceGroup: {{ .Values.resourceGroup }}
+  resource:
+    kind: {{ $rd.kind }}
+    # READ-ONLY: one `get` verb and no create, update, delete or dispatch, so rest-dynamic-controller
+    # never writes to Zendesk for this kind. spec.request_id fills the path; the status carries the
+    # comments. Deleting the CR calls nothing.
+    identifiers:
+      - request_id
+    additionalStatusFields:
+      - comments
+      - has_more
+    verbsDescription:
+      - action: get
+        method: GET
+        path: /api/v2/requests/{request_id}/comments
+        # page[size] puts Zendesk in cursor mode, which reports meta.has_more; sort_order=desc makes the
+        # page the NEWEST comments. A request with more than one page is reported through has_more,
+        # never cut without saying so. Author names, emails, attachments and html are not projected.
+        queries:
+          - name: "page[size]"
+            value: {{ $size | quote }}
+          - name: sort_order
+            value: desc
+        responseTransform:
+          inline: |-
+            {
+              comments: [(.comments // [])[] | {
+                id,
+                author_id,
+                body: (.plain_body // .body // ""),
+                public: (.public // true),
+                created_at
+              }],
+              has_more: (.meta.has_more // false)
+            }
+{{- end }}

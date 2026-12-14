@@ -1,0 +1,16 @@
+# ZendeskRequestComments: the public replies of one request, READ-ONLY (nothing is written to
+# Zendesk). Needs zendesk-kog restDefinitions.comments.enabled=true and zendesk-organisations
+# commentsConfiguration: true (ZendeskRequestCommentsConfiguration <name>-comments).
+# spec.request_id is the ZendeskRequest's status.id; the replies appear in status.comments
+# (newest first; status.has_more is true when older ones are not shown).
+---
+apiVersion: zendesk.ogen.krateo.io/v1
+kind: ZendeskRequestComments
+metadata:
+  name: cluster-unreachable-comments
+  namespace: krateo-system
+spec:
+  configurationRef:
+    name: zendesk-end-user-comments
+    namespace: krateo-system
+  request_id: 12345

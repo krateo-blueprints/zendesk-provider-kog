@@ -1,0 +1,77 @@
+openapi: 3.0.3
+info:
+  title: Zendesk Requests API - Request comments (KOG subset, read-only)
+  version: v1
+  description: Hand-curated OpenAPI 3.0 subset for the public comments of ONE Zendesk request
+    (GET /api/v2/requests/{request_id}/comments), the END-USER view of a ticket's replies. It is
+    read-only (a single GET; nothing is created, updated or deleted in Zendesk) and is called with
+    the same end-user OAuth token as the request kind, so Zendesk itself refuses a request the token's
+    user does not own. The response is projected by the RestDefinition's responseTransform onto
+    RequestComments; only public comments exist in this API, and author names, emails and
+    attachments are never projected (author_id only).
+servers:
+- url: '{{ .Values.zendesk.baseUrl }}'
+  description: The Zendesk instance.
+security:
+- bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OAuth access token of the customer's Zendesk END USER (support contact). Never an
+        admin, agent or client_credentials token.
+  schemas:
+    Comment:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        author_id:
+          type: integer
+          format: int64
+          description: Zendesk user id of the author. Compare with the request's requester_id to tell
+            the requester's replies from the agents'. No name or email is exposed.
+        body:
+          type: string
+          description: The comment as plain text.
+        public:
+          type: boolean
+        created_at:
+          type: string
+    RequestComments:
+      type: object
+      description: The item the RestDefinition's responseTransform builds from Zendesk's page.
+      properties:
+        comments:
+          type: array
+          description: The newest comments first, at most one page (100).
+          items:
+            $ref: '#/components/schemas/Comment'
+        has_more:
+          type: boolean
+          description: True when the request has more comments than the page returned (older ones are
+            not shown). Never silently false on a cut list.
+paths:
+  /api/v2/requests/{request_id}/comments:
+    get:
+      operationId: listRequestComments
+      summary: List the public comments of one of the token user's requests
+      tags:
+      - comments
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+        description: The Zendesk request id (the ZendeskRequest's status.id).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestComments'

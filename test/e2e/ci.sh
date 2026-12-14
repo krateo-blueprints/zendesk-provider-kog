@@ -35,6 +35,7 @@ cp -R helm/zendesk-kog "$W/zk" && sed -i 's/CHART_VERSION/0.0.0-e2e/g' "$W/zk/Ch
 install() {
   helm upgrade --install zendesk-kog "$W/zk" -n krateo-system \
     --set restDefinitions.request.enabled=true \
+    --set restDefinitions.comments.enabled=true \
     --set zendesk.baseUrl="http://fake-zendesk.$NS.svc.cluster.local:8080" \
     --set-string 'restDefinitions.request.subjectPrefix=[e2e] ' "$@"
 }

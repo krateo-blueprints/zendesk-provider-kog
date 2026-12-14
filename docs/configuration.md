@@ -38,6 +38,10 @@ Which `RestDefinition`s `oasgen-provider` receives. There is one, `request`, map
 | `restDefinitions.request.requestKind.values.feature` | `request_kind_feature` | tag value sent for `spec.kind: FeatureRequest`. Rendering fails if either value is empty. |
 | `restDefinitions.request.listMaxPages` | `50` | pages (100 requests each) the correlation walk reads to find a token, in `[1, 1000]` (rest-dynamic-controller's bound; outside it rendering fails). Reaching it is an error, never "not found". |
 
+| `restDefinitions.comments.enabled` | `false` | emit the read-only `ZendeskRequestComments` `RestDefinition` and its ConfigMap (see [API](api.md)). |
+| `restDefinitions.comments.kind` | `ZendeskRequestComments` | generated Kind. |
+| `restDefinitions.comments.pageSize` | `100` | `page[size]` of the one page read, in `[1, 100]`; `status.has_more` reports older comments. |
+
 ## End-user request tokens
 
 There is no `zendesk-kog` value for them. Each organisation's `ZendeskRequestConfiguration`
@@ -62,6 +66,7 @@ typed by a closed `values.schema.json` (unknown keys are rejected).
 | `organisations[].createNamespace` | `false` | render the namespace, kept on uninstall (`helm.sh/resource-policy: keep`). |
 | `organisations[].tokenSecretRef` | — | `{name, key}` (key default `access_token`): the Secret **in that namespace** holding the organisation's end-user token. The chart names it only. |
 | `organisations[].requesterGroups` | `[]` | a `Role` + `RoleBinding` `zendesk-requester-<name>` in the namespace: `zendeskrequests` get/list/watch/create, `zendeskrequestconfigurations` get/list. Leave empty where the namespace's own RBAC grants it (a tenant namespace from krateo-selfservice-blueprint >= 0.2.63). |
+| `organisations[].commentsConfiguration` | `false` | also render `ZendeskRequestCommentsConfiguration` `<name>-comments` (same token Secret) and, with `requesterGroups`, read-only RBAC on `zendeskrequestcomments`. Needs `restDefinitions.comments.enabled` on zendesk-kog. |
 | `organisations[].tokenRotation` | `false` | rotate this organisation's token with External Secrets Operator ([below](#token-rotation-external-secrets-operator)). |
 | `organisations[].oauthClientId` | — | the identifier of the **public** OAuth client this organisation's token was authorized with; required with `tokenRotation`. One client per customer: a refresh must use the client the token was minted with. No client secret exists or is used. |
 | `resourceGroup` | `zendesk.ogen.krateo.io` | zendesk-kog's `resourceGroup`. |

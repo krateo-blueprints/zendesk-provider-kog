@@ -93,6 +93,28 @@ Requires the oasgen-provider / rest-dynamic-controller release that ships both
 TODO(version). Pagination and the per-item `responseTransform` on `correlation.observe`
 arrived in 0.73.0.
 
+## The comments kind (read-only replies)
+
+`restDefinitions.comments.enabled` (default `false`) adds a second `RestDefinition`,
+`<release>-comments`, that generates `ZendeskRequestComments` (`zendesk.ogen.krateo.io/v1`) and its
+`ZendeskRequestCommentsConfiguration` (`v1alpha1`, rendered by `zendesk-organisations` with
+`commentsConfiguration: true`, naming the same end-user token Secret).
+
+- Verb: one `get`, `GET /api/v2/requests/{request_id}/comments?page[size]=100&sort_order=desc`, with
+  the same end-user token. No create, update, delete or dispatch: Zendesk is never written to, and
+  Zendesk itself answers 404 for a request the token's user does not own (the CR then is not Ready
+  and carries no comments).
+- Spec: `request_id` (integer), the `ZendeskRequest`'s `status.id`.
+- Status: `comments[]` with `id`, `author_id`, `body` (plain text), `public`, `created_at`, newest
+  first, and `has_more` (true when the request has more comments than the one page read). No name,
+  email, attachment or html is projected; compare `author_id` with the requester's id to tell the
+  requester's replies from the agents'.
+- Pagination: one page of up to `pageSize` (default and maximum 100). The generated controller's `get`
+  verb cannot walk pages, so a longer thread is reported through `has_more` (older comments are
+  not shown), never silently cut.
+- RBAC (`zendesk-organisations`, `commentsConfiguration: true` with `requesterGroups`):
+  `zendeskrequestcomments` get/list/watch/create and `zendeskrequestcommentsconfigurations` get/list.
+
 ## Generated custom resources
 
 `oasgen-provider` reads the `RestDefinition` and generates the `ZendeskRequest` CRD at

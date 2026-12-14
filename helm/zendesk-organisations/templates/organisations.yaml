@@ -57,6 +57,27 @@ spec:
         name: {{ $ref.name }}
         namespace: {{ $o.namespace }}
         key: {{ $ref.key | default "access_token" }}
+{{- if $o.commentsConfiguration }}
+---
+# The read-only comments kind (zendesk-kog restDefinitions.comments.enabled) has its own generated
+# Configuration kind; it names the SAME end-user token Secret, so one token serves both kinds.
+apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
+kind: ZendeskRequestCommentsConfiguration
+metadata:
+  name: {{ $o.name }}-comments
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+spec:
+  authentication:
+    bearer:
+      tokenRef:
+        name: {{ $ref.name }}
+        namespace: {{ $o.namespace }}
+        key: {{ $ref.key | default "access_token" }}
+{{- end }}
 {{- if $o.tokenRotation }}
 {{- $z := $.Values.zendesk | default dict }}
 {{- $tr := $.Values.tokenRotation | default dict }}
@@ -165,6 +186,16 @@ rules:
   - apiGroups: [{{ $.Values.resourceGroup | quote }}]
     resources: [zendeskrequests]
     verbs: [get, list, watch, create]
+{{- if $o.commentsConfiguration }}
+  # The replies of a request, read-only: a ZendeskRequestComments CR is created to read them (its
+  # status carries them); never updated or deleted by the requester.
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestcommentsconfigurations]
+    verbs: [get, list]
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestcomments]
+    verbs: [get, list, watch, create]
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

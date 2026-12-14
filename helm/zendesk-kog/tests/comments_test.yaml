@@ -1,0 +1,85 @@
+suite: zendesk-kog comments kind (read-only)
+templates:
+  - templates/rd-comments.yaml
+  - templates/configmaps.yaml
+release:
+  name: zendesk-kog
+  namespace: krateo-system
+tests:
+  - it: renders nothing by default
+    template: templates/rd-comments.yaml
+    set:
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: fails closed without the instance URL
+    template: templates/rd-comments.yaml
+    set:
+      restDefinitions.comments.enabled: true
+    asserts:
+      - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: is read-only, one get verb and no write verb of any kind
+    template: templates/rd-comments.yaml
+    set:
+      restDefinitions.comments.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - equal: {path: spec.resource.kind, value: ZendeskRequestComments}
+      - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: get}
+      - equal: {path: "spec.resource.verbsDescription[0].method", value: GET}
+      - equal: {path: "spec.resource.verbsDescription[0].path", value: "/api/v2/requests/{request_id}/comments"}
+      - equal: {path: spec.resource.identifiers, value: [request_id]}
+
+  - it: reads one cursor-mode page, newest first, and says when it was cut
+    template: templates/rd-comments.yaml
+    set:
+      restDefinitions.comments.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - equal:
+          path: "spec.resource.verbsDescription[0].queries"
+          value:
+            - {name: "page[size]", value: "100"}
+            - {name: sort_order, value: desc}
+      - equal: {path: spec.resource.additionalStatusFields, value: [comments, has_more]}
+      - matchRegex:
+          path: "spec.resource.verbsDescription[0].responseTransform.inline"
+          pattern: "has_more: \\(\\.meta\\.has_more // false\\)"
+
+  - it: projects no author name, email or attachment
+    template: templates/rd-comments.yaml
+    set:
+      restDefinitions.comments.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - notMatchRegex:
+          path: "spec.resource.verbsDescription[0].responseTransform.inline"
+          pattern: "email|name|attachments|html_body|via"
+
+  - it: the schema refuses a page size Zendesk would not honour
+    template: templates/rd-comments.yaml
+    set:
+      restDefinitions.comments.enabled: true
+      restDefinitions.comments.pageSize: 101
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - failedTemplate: {errorPattern: "pageSize.*maximum"}
+
+  - it: the OAS is read-only and points at the instance
+    template: templates/configmaps.yaml
+    set:
+      restDefinitions.comments.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    documentSelector:
+      path: metadata.name
+      value: zendesk-kog-comments
+    asserts:
+      - matchRegex:
+          path: data["comments.yaml"]
+          pattern: "servers:\\n- url: 'https://krateo.zendesk.com'"
+      - notMatchRegex:
+          path: data["comments.yaml"]
+          pattern: "\\n    (post|put|patch|delete):"

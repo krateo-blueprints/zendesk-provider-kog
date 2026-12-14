@@ -50,6 +50,10 @@
             "type": "boolean",
             "description": "Rotate this organisation's token with External Secrets Operator (needs zendesk.baseUrl, this entry's oauthClientId and the Secret label external-secrets.io/type=webhook). Default false."
           },
+          "commentsConfiguration": {
+            "type": "boolean",
+            "description": "Also render a ZendeskRequestCommentsConfiguration named <name>-comments, with the same token Secret, and grant requesterGroups get/list/watch/create on zendeskrequestcomments and get/list on its configuration. Needs zendesk-kog restDefinitions.comments.enabled. Default false."
+          },
           "oauthClientId": {
             "type": "string",
             "description": "Identifier of the public OAuth client this organisation's token was authorized with (one client per customer; no secret exists or is used). Required with tokenRotation."

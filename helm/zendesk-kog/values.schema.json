@@ -118,6 +118,31 @@
               "maximum": 1000
             }
           }
+        },
+        "comments": {
+          "type": "object",
+          "title": "Request comments (read-only)",
+          "description": "The public comments (replies) of one request, read through GET /api/v2/requests/{request_id}/comments with the end-user token. Read-only: nothing is written to Zendesk. Generates ZendeskRequestComments.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": false
+            },
+            "kind": {
+              "type": "string",
+              "title": "Kind",
+              "default": "ZendeskRequestComments"
+            },
+            "pageSize": {
+              "type": "integer",
+              "title": "Page size",
+              "description": "page[size] of the one page read, in [1, 100]. status.has_more reports older comments.",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            }
+          }
         }
       }
     },

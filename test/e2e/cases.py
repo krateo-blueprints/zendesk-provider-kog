@@ -377,7 +377,68 @@ def queue_case(name):
     return res["pass"]
 
 
-SPECIAL = {"queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
+def comments_case(name):
+    """The read-only comments kind. Needs the chart installed with restDefinitions.comments.enabled=true.
+    Four requests: 120 comments (one page of 100 + has_more), 3 comments (has_more false), a foreign
+    request (Zendesk answers 404: the CR must not become Ready and carry no comments), and the whole
+    log must show GETs only (the kind never writes to Zendesk) and only the end-user bearer."""
+    CG = "zendeskrequestcomments"
+    k("-n", NS, "delete", f"{CG}.{GROUP}", "--all", "--wait=true", check=False)
+    admin("POST", "/_admin/reset", {"comments": {4242: 120, 4444: 3}, "foreign": [4343]})
+
+    def make(cr_name, rid):
+        k("apply", "-f", "-", inp=json.dumps({
+            "apiVersion": f"{GROUP}/v1", "kind": "ZendeskRequestComments",
+            "metadata": {"name": cr_name, "namespace": NS,
+                         "annotations": {"krateo.io/deletion-policy": "orphan"}},
+            "spec": {"configurationRef": {"name": "e2e-comments", "namespace": NS}, "request_id": rid}}))
+
+    def get(cr_name):
+        o = json.loads(k("-n", NS, "get", f"{CG}.{GROUP}", cr_name, "-o", "json"))
+        return o, {c["type"]: c for c in (o.get("status") or {}).get("conditions", [])}
+
+    def wait_ready(cr_name, timeout=240):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            o, c = get(cr_name)
+            if (c.get("Ready") or {}).get("status") == "True" and (o.get("status") or {}).get("comments") is not None:
+                return o, c
+            time.sleep(5)
+        return get(cr_name)
+
+    make("many", 4242)
+    make("few", 4444)
+    make("foreign", 4343)
+    big, _ = wait_ready("many")
+    few, _ = wait_ready("few")
+    time.sleep(45)   # let the foreign CR retry a few times so the 404 is the settled answer
+    foreign, fc = get("foreign")
+    log, gets, posts = calls()
+    st = (big.get("status") or {})
+    cs = st.get("comments") or []
+    blob = json.dumps([big.get("status"), few.get("status"), foreign.get("status")])
+    checks = {
+        "page_of_100": len(cs) == 100,
+        "has_more_true_when_cut": st.get("has_more") is True,
+        "newest_first": bool(cs) and cs[0].get("body") == "comment 119",
+        "few_complete": len((few.get("status") or {}).get("comments") or []) == 3
+                        and (few.get("status") or {}).get("has_more") is False,
+        "fields_only": all(set(x) <= {"id", "author_id", "body", "public", "created_at"} for x in cs),
+        "no_pii": not any(w in blob for w in ("secret@example.test", "Secret Name", "leak.txt", "html")),
+        "foreign_not_ready": (fc.get("Ready") or {}).get("status") != "True",
+        "foreign_no_comments": not (foreign.get("status") or {}).get("comments"),
+        "read_only_no_posts": len(posts) == 0 and all(e["method"] == "GET" for e in log),
+        "bearer_on_every_call": all(e["bearer"] for e in log),
+        "page_size_and_sort": all(e["query"].get("page[size]") == ["100"] and e["query"].get("sort_order") == ["desc"]
+                                  for e in gets if e["path"].endswith("/comments")),
+    }
+    res = {"case": name, "n_comments": len(cs), "foreign_ready": (fc.get("Ready") or {}).get("message"),
+           "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    return res["pass"]
+
+
+SPECIAL = {"comments": comments_case, "queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
            "revoked-delete": token_case, "forbidden-delete": forbidden_delete}
 
 
@@ -386,6 +447,10 @@ if __name__ == "__main__":
     k("-n", NS, "apply", "-f", "-", inp=json.dumps({
         "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestConfiguration",
         "metadata": {"name": "e2e", "namespace": NS},
+        "spec": {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": NS, "key": "access_token"}}}}}))
+    k("-n", NS, "apply", "-f", "-", inp=json.dumps({
+        "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestCommentsConfiguration",
+        "metadata": {"name": "e2e-comments", "namespace": NS},
         "spec": {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": NS, "key": "access_token"}}}}}))
     pf = subprocess.Popen(["kubectl", "--kubeconfig", KC, "--context", CTX, "-n", NS, "port-forward",
                            "svc/fake-zendesk", f"{PORT}:8080"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

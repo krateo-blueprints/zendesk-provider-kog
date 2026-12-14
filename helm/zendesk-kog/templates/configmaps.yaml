@@ -14,3 +14,16 @@ data:
   request.yaml: |
 {{ tpl (.Files.Get "assets/request.yaml") . | indent 4 }}
 {{- end }}
+
+{{- if .Values.restDefinitions.comments.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-comments
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+data:
+  comments.yaml: |
+{{ tpl (.Files.Get "assets/comments.yaml") . | indent 4 }}
+{{- end }}

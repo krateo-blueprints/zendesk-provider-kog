@@ -233,3 +233,30 @@ tests:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}}
     asserts:
       - failedTemplate: {}
+
+  - it: commentsConfiguration renders the comments Configuration on the same token and grants read-only RBAC
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, commentsConfiguration: true, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [admins]}
+    asserts:
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestCommentsConfiguration, name: krateo-comments, namespace: zendesk-krateo}
+        documentIndex: 1
+      - equal:
+          path: spec.authentication.bearer.tokenRef
+          value: {name: zendesk-request-token, namespace: zendesk-krateo, key: access_token}
+        documentIndex: 1
+      - equal:
+          path: rules[3]
+          value: {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestcomments], verbs: [get, list, watch, create]}
+        documentIndex: 2
+      - notContains:
+          path: rules[3].verbs
+          content: delete
+        documentIndex: 2
+
+  - it: without commentsConfiguration nothing about comments is rendered
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [admins]}
+    asserts:
+      - hasDocuments: {count: 3}

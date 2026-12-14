@@ -60,6 +60,18 @@ restDefinitions:
     # "not found".
     listMaxPages: 50
 
+# The public comments (replies) of one request, read-only: a single GET on
+# /api/v2/requests/{request_id}/comments with the same end-user token, so Zendesk refuses
+# a request the user does not own. Generates ZendeskRequestComments (+ its Configuration
+# kind): create a ZendeskRequestCommentsConfiguration per organisation (zendesk-organisations
+# commentsConfiguration: true) and a CR with spec.request_id = the ZendeskRequest's status.id.
+# Off by default; it never writes to Zendesk.
+  comments:
+    enabled: false
+    kind: ZendeskRequestComments
+    # page[size] of the one page read, in [1, 100]. status.has_more says when older comments exist.
+    pageSize: 100
+
 # Kubernetes API group the generated CRDs register under. The request kind is
 # served at <group>/v2 (oasgen takes the version from the OAS asset's
 # info.version); its Configuration kind at <group>/v1alpha1.

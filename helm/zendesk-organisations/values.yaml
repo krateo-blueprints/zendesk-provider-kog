@@ -12,6 +12,8 @@
 #       tokenSecretRef: {name: zendesk-request-token, key: access_token}
 #       requesterGroups: [admins]         # optional: a Role + RoleBinding here for these groups
 #       tokenRotation: true               # optional: External Secrets Operator rotates the token
+#       commentsConfiguration: true       # optional: also render ZendeskRequestCommentsConfiguration <name>-comments
+#                                         # (needs zendesk-kog restDefinitions.comments.enabled; same token Secret)
 #
 # requesterGroups grant exactly what the portal's service desk needs in the namespace:
 # zendeskrequests get/list/watch/create (no update, no delete) and zendeskrequestconfigurations
