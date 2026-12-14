@@ -68,7 +68,7 @@ tests:
                   | ([($r.custom_fields // [])[], ($r.fields // [])[]]
                      | map(select((.id | tostring) == "31750115749148"))
                      | first(.[] | .value) // null) as $ref
-                  | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at"))))
+                  | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at", "requester_id"))))
                   + (if $ref == null or ($ref | tostring) == "" then {} else {krateo_reference: ($ref | tostring)} end)
                   + (if ($r.id | type) == "number" and $r.id > 0 and $r.id == ($r.id | floor)
                      then {html_url: ("https://krateo.zendesk.com" + "/hc/requests/" + ($r.id | floor | tostring))}
@@ -271,3 +271,14 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "queue.fieldId"
+
+  - it: status carries the requester id (an id only) so a reply's author_id can be told from the agents'
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - contains: {path: spec.resource.additionalStatusFields, content: requester_id}
+      - matchRegex:
+          path: spec.resource.verbsDescription[0].correlation.observe.responseTransform.inline
+          pattern: '"updated_at", "requester_id"'

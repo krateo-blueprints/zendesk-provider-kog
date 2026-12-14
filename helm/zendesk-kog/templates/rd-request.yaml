@@ -85,6 +85,7 @@ spec:
       - created_at
       - updated_at
       - queue
+      - requester_id
     verbsDescription:
       - action: dispatch
         method: POST
@@ -149,7 +150,7 @@ spec:
                    | map(select((.id | tostring) == "{{ $queueField }}"))
                    | first(.[] | .value) // null) as $queue
 {{- end }}
-                | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at"))))
+                | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at", "requester_id"))))
                 + (if $ref == null or ($ref | tostring) == "" then {} else {krateo_reference: ($ref | tostring)} end)
 {{- if gt $queueField 0 }}
                 + (if $queue == null or ($queue | tostring) == "" then {} else {queue: ($queue | tostring)} end)

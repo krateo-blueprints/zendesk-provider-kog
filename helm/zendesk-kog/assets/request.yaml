@@ -104,6 +104,12 @@ components:
         updated_at:
           type: string
           readOnly: true
+        requester_id:
+          type: integer
+          format: int64
+          description: Zendesk user id of the requester (the token's own end user). An id only, no name
+            or email; compare with a comment's author_id to tell the requester's replies from the agents'.
+          readOnly: true
         krateo_reference:
           type: string
           description: The correlation token echoed back from the "Krateo reference" custom field.

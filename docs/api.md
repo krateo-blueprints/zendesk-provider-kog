@@ -29,7 +29,7 @@ spec:
   resourceGroup: zendesk.ogen.krateo.io             # values.resourceGroup
   resource:
     kind: ZendeskRequest                              # values.restDefinitions.request.kind
-    additionalStatusFields: [id, status, priority, url, html_url, created_at, updated_at]
+    additionalStatusFields: [id, status, priority, url, html_url, created_at, updated_at, queue, requester_id]
     verbsDescription:
       - action: dispatch                              # fire-once; no create/update/get/delete
         method: POST

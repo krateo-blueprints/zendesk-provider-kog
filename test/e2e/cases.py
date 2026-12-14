@@ -147,6 +147,7 @@ def run(name):
     }
     checks = {
         "ready": (ready.get("status") == "True") == want_ready,
+        "requester_id": not want_ready or not ready.get("status") == "True" or res["status"].get("requester_id") == 777,
         "posts": len(posts) >= 1 if want_posts is None else len(posts) == want_posts,
         "pages": want_pages is None or res["first_walk_pages"] == want_pages,
         "page_size": res["page_size_on_every_get"],
