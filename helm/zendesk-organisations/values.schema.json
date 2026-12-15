@@ -54,6 +54,10 @@
             "type": "boolean",
             "description": "Also render a ZendeskRequestCommentsConfiguration named <name>-comments, with the same token Secret, and grant requesterGroups get/list/watch/create on zendeskrequestcomments and get/list on its configuration. Needs zendesk-kog restDefinitions.comments.enabled. Default false."
           },
+          "historyAccess": {
+            "type": "boolean",
+            "description": "With requesterGroups, also grant get/list/watch/create on zendeskrequesthistories in the namespace (the status history kind of zendesk-kog restDefinitions.history.enabled). Default false."
+          },
           "oauthClientId": {
             "type": "string",
             "description": "Identifier of the public OAuth client this organisation's token was authorized with (one client per customer; no secret exists or is used). Required with tokenRotation."

@@ -196,6 +196,15 @@ rules:
     resources: [zendeskrequestcomments]
     verbs: [get, list, watch, create]
 {{- end }}
+{{- if $o.historyAccess }}
+  # The status history of a request (zendesk-kog restDefinitions.history.enabled): the requester creates a
+  # ZendeskRequestHistory naming one of the namespace's own ZendeskRequests and reads its status. It
+  # has no Configuration kind (the agent credential lives in zendesk-kog's Endpoint Secret). Never
+  # updated or deleted by the requester.
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequesthistories]
+    verbs: [get, list, watch, create]
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

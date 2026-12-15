@@ -260,3 +260,23 @@ tests:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [admins]}
     asserts:
       - hasDocuments: {count: 3}
+
+  - it: historyAccess grants only get/list/watch/create on zendeskrequesthistories
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, historyAccess: true, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [admins]}
+    asserts:
+      - equal:
+          path: rules[2]
+          value: {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequesthistories], verbs: [get, list, watch, create]}
+        documentIndex: 1
+      - lengthEqual: {path: rules, count: 3}
+        documentIndex: 1
+
+  - it: without historyAccess no history grant is rendered
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [admins]}
+    asserts:
+      - lengthEqual: {path: rules, count: 2}
+        documentIndex: 1

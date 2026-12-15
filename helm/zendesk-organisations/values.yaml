@@ -12,6 +12,7 @@
 #       tokenSecretRef: {name: zendesk-request-token, key: access_token}
 #       requesterGroups: [admins]         # optional: a Role + RoleBinding here for these groups
 #       tokenRotation: true               # optional: External Secrets Operator rotates the token
+#       historyAccess: true               # optional: requesterGroups may create/read ZendeskRequestHistory (zendesk-kog history kind)
 #       commentsConfiguration: true       # optional: also render ZendeskRequestCommentsConfiguration <name>-comments
 #                                         # (needs zendesk-kog restDefinitions.comments.enabled; same token Secret)
 #
