@@ -79,6 +79,17 @@ def main():
           "/apis/zendesk.ogen.krateo.io/v2/namespaces/tenant-a..kube-system/zendeskrequests/"))
     check("an absent requestRef names no object", req_path("tenant-a", "").endswith("/zendeskrequests/"))
 
+    # --- the request step's filter: it sees the resolve dict, the raw response under the step's name -----
+    rf = api["request"]["filter"]
+    check("request filter reads the id from the ZendeskRequest's status",
+          jq(rf, {"extras": {}, "request": {"kind": "ZendeskRequest", "status": {"id": 4242}}})[0] == {"id": 4242})
+    check("request filter: a ZendeskRequest without status.id gives null",
+          jq(rf, {"extras": {}, "request": {"kind": "ZendeskRequest", "status": {}}})[0] == {"id": None})
+    check("request filter: a 404 Status object gives null",
+          jq(rf, {"extras": {}, "request": {"kind": "Status", "code": 404, "reason": "NotFound"}})[0] == {"id": None})
+    check("request filter: a spec.status-lookalike cannot spoof the id",
+          jq(rf, {"extras": {"status": {"id": 1}, "spec": {"status": {"id": 2}}}, "request": {"spec": {"status": {"id": 3}}}})[0] == {"id": None})
+
     # --- the scope gate: what runs after the request step -------------------------------------------
     it1 = api["audits1"]["dependsOn"]["iterator"]
     gate = {
@@ -114,7 +125,7 @@ def main():
                                    {"type": "Change", "field_name": "priority", "value": "high", "previous_value": "low"}]}],
             "meta": {"has_more": True, "after_cursor": "c2"}}
     flt = api["audits1"]["filter"]
-    out = jq(flt, page)[0]
+    out = jq(flt, {"extras": {}, "request": {"id": 4242}, "audits1": page})[0]
     check("audit filter keeps only status changes as at/from/to", out["changes"] == [
         {"at": "2026-12-01T10:00:00Z", "from": "", "to": "new"},
         {"at": "2026-12-01T10:05:00Z", "from": "new", "to": "pending"}], str(out["changes"]))
@@ -123,20 +134,22 @@ def main():
         w in blob for w in ("888", "private note", "mail body", "agent@example.test", "777", "priority", "high")), blob)
     check("a cut page reports its cursor", out["has_more"] is True and out["cursor"] == "c2" and out["id"] == 4242, str(out))
     it2 = api["audits2"]["dependsOn"]["iterator"]
-    check("next page is read while has_more with a cursor", jq(it2, {"audits1": [out]})[0] == [{"id": 4242, "cursor": "c2"}])
+    check("next page is read while has_more with a cursor (one iteration: an object)", jq(it2, {"audits1": out})[0] == [{"id": 4242, "cursor": "c2"}])
+    check("next page is read while has_more with a cursor (list result)", jq(it2, {"audits1": [out]})[0] == [{"id": 4242, "cursor": "c2"}])
     last = dict(out, has_more=False, cursor="")
-    check("no further page once has_more is false", jq(it2, {"audits1": [last]})[0] == [])
-    check("no further page for has_more without a cursor", jq(it2, {"audits1": [dict(out, cursor="")]})[0] == [])
+    check("no further page once has_more is false", jq(it2, {"audits1": last})[0] == [])
+    check("no further page for has_more without a cursor", jq(it2, {"audits1": dict(out, cursor="")})[0] == [])
     check("no further page when the first step never ran", jq(it2, {})[0] == [])
 
     # --- the composed status ------------------------------------------------------------------------
     top = ra["spec"]["filter"]
     n = len(api) - 1
-    d = {"request": {"id": 4242}, "audits1": [dict(out, has_more=True)], "audits2": [last]}
+    d = {"request": {"id": 4242}, "audits1": dict(out, has_more=True), "audits2": last}
     res = jq(top, d)[0]
     check("status carries request_id and changes of every page, in order", res["request_id"] == 4242 and len(res["changes"]) == 4, str(res))
     check("not truncated when the last page read ended", res["truncated"] is False, str(res))
-    dn = {"request": {"id": 4242}, f"audits{n}": [dict(out, has_more=True)]}
+    dn = {"request": {"id": 4242}, f"audits{n}": dict(out, has_more=True)}
+    check("a list result (several iterations) is read the same", jq(top, {"request": {"id": 1}, "audits1": [dict(out, has_more=False)]})[0]["changes"] == out["changes"])
     check("truncated when the page cap cut the read", jq(top, dn)[0]["truncated"] is True)
     res0 = jq(top, {})[0]
     check("refused request: no id, no changes, nothing reads as a history", res0["request_id"] is None and res0["changes"] == [], str(res0))

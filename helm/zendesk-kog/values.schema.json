@@ -180,6 +180,12 @@
               "minimum": 1,
               "maximum": 10,
               "default": 5
+            },
+            "controllerGroup": {
+              "type": "string",
+              "title": "Controller group",
+              "description": "Group authn assigns to the history controller's ServiceAccount; the chart binds a read-only ClusterRole (get zendeskrequests, get the RESTAction) to it. Empty binds nothing.",
+              "default": ""
             }
           }
         }

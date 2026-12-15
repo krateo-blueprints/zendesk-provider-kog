@@ -2,6 +2,7 @@ suite: zendesk-kog history kind (read-only, delegated, agent credential only in 
 templates:
   - templates/rd-history.yaml
   - templates/configmaps.yaml
+  - templates/rbac-history.yaml
 release:
   name: zendesk-kog
   namespace: krateo-system
@@ -100,3 +101,29 @@ tests:
       - matchRegex:
           path: data["history.yaml"]
           pattern: "pattern: '\\^\\[a-z0-9\\]"
+
+  - it: the controller identity gets read-only access, bound only when a group is named
+    templates: [templates/rbac-history.yaml]
+    set:
+      restDefinitions.history.enabled: true
+      restDefinitions.history.endpointRef: {name: zendesk-agent, namespace: krateo-system}
+      restDefinitions.history.controllerGroup: zendesk-history-controller
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests], verbs: [get]}
+            - {apiGroups: [templates.krateo.io], resources: [restactions], verbs: [get], resourceNames: [zendesk-kog-request-history]}
+        documentIndex: 0
+      - equal: {path: "subjects[0].name", value: zendesk-history-controller}
+        documentIndex: 1
+
+  - it: no group named means no binding
+    templates: [templates/rbac-history.yaml]
+    set:
+      restDefinitions.history.enabled: true
+      restDefinitions.history.endpointRef: {name: zendesk-agent, namespace: krateo-system}
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - hasDocuments: {count: 1}

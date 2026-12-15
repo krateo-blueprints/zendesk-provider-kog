@@ -44,3 +44,38 @@ jobs:
         with:
           name: e2e-logs
           path: logs/
+
+  # ZendeskRequestHistory needs snowplow + authn; kept in its own job and cluster so its stack never
+  # disturbs the request/comments suite above. Proves the scope refusal end to end.
+  e2e-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: zk-e2e-history
+          node_image: kindest/node:v1.36.4
+          wait: 120s
+      - name: Run history e2e
+        run: test/e2e/history.sh
+      - name: Collect logs
+        if: failure()
+        run: |
+          mkdir -p logs
+          kubectl get pods -A -o wide > logs/pods.txt 2>&1 || true
+          kubectl get restdefinitions.ogen.krateo.io,restactions.templates.krateo.io -A -o yaml > logs/definitions.yaml 2>&1 || true
+          kubectl get events -A --sort-by=.lastTimestamp > logs/events.txt 2>&1 || true
+          for ns in krateo-system zk-e2e; do
+            for p in $(kubectl -n "$ns" get pods -o name 2>/dev/null); do
+              kubectl -n "$ns" logs "$p" --all-containers --tail=-1 > "logs/${ns}-${p#pod/}.log" 2>&1 || true
+            done
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: e2e-history-logs
+          path: logs/

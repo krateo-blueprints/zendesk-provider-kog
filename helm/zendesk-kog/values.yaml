@@ -86,6 +86,10 @@ restDefinitions:
     endpointRef:
       name: ""
       namespace: ""
+    # Group that authn assigns to the history controller's ServiceAccount (authn `ServiceAccount`
+    # mapping, which authn owns). When set, the chart binds the read-only ClusterRole below to it:
+    # get zendeskrequests + get the RESTAction. Empty = bind nothing (grant it yourself).
+    controllerGroup: ""
     # Audit pages (100 audits each) read per request, in [1, 10]. status.truncated says the cap cut it.
     maxPages: 5
 

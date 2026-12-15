@@ -439,7 +439,118 @@ def comments_case(name):
     return res["pass"]
 
 
-SPECIAL = {"comments": comments_case, "queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
+def history_case(name):
+    """The status-history kind against snowplow + authn on kind (test/e2e/history.sh).
+    Proves, end to end:
+      - REFUSAL: a history resource in namespace B naming the name of a ZendeskRequest that exists only in
+        namespace A resolves nothing (no request_id, no changes) and makes ZERO audit calls; so does a
+        resource naming a raw ticket id and one naming a name that exists nowhere;
+      - the same name in namespace A returns the status changes through the agent credential, audited
+        by the id read from ITS ZendeskRequest status, never anything else;
+      - paging (250 audits = 3 pages), the cap (maxPages 5: 600 audits => truncated true, 500 changes);
+      - the status carries only at/from/to; read-only (no POST/PUT/DELETE after the setup POSTs); the
+        end-user token never reaches the audits endpoint, the agent token never reaches anything else."""
+    NSB = os.environ["NS_B"]
+    HG = "zendeskrequesthistories"
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    k("-n", NS, "apply", "-f", "-", inp=json.dumps({
+        "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestConfiguration",
+        "metadata": {"name": "e2e", "namespace": NS},
+        "spec": {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": NS, "key": "access_token"}}}}}))
+    admin("POST", "/_admin/reset", {"fill": 3, "audits": {"5000": 3, "5001": 250, "5002": 600}})
+
+    def make_request(rname, token):
+        k("apply", "-f", "-", inp=json.dumps({
+            "apiVersion": f"{GROUP}/v2", "kind": "ZendeskRequest",
+            "metadata": {"name": rname, "namespace": NS, "annotations": {"krateo.io/deletion-policy": "orphan"}},
+            "spec": {"configurationRef": {"name": "e2e", "namespace": NS}, "subject": rname,
+                     "description": f"filed for {rname}", "krateo_reference": token}}))
+        t0 = time.time()
+        while time.time() - t0 < 240:
+            o = json.loads(k("-n", NS, "get", f"zendeskrequests.{GROUP}", rname, "-o", "json"))
+            if (o.get("status") or {}).get("id"):
+                return o["status"]["id"]
+            time.sleep(4)
+        return None
+
+    ids = {r: make_request(r, f"tok-{r}") for r in ("req-a", "req-big", "req-huge")}
+
+    def history(ns, hname, ref):
+        k("apply", "-f", "-", inp=json.dumps({
+            "apiVersion": f"{GROUP}/v1", "kind": "ZendeskRequestHistory",
+            "metadata": {"name": hname, "namespace": ns}, "spec": {"requestRef": ref}}))
+
+    def state(ns, hname):
+        o = json.loads(k("-n", ns, "get", f"{HG}.{GROUP}", hname, "-o", "json"))
+        return o, {c["type"]: c for c in (o.get("status") or {}).get("conditions", [])}
+
+    def wait(ns, hname, pred, timeout=300):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            o, c = state(ns, hname)
+            if (c.get("Ready") or {}).get("status") == "True" and pred(o.get("status") or {}):
+                return o
+            time.sleep(5)
+        return state(ns, hname)[0]
+
+    def audit_calls():
+        return [e for e in admin("GET", "/_admin/log") if e["path"].endswith("/audits")]
+
+    # 1. refusals first: nothing may reach Zendesk's audits endpoint
+    history(NSB, "b-names-a", "req-a")
+    history(NS, "raw-id", str(ids["req-a"]))
+    history(NS, "nowhere", "does-not-exist")
+    refused = [wait(NSB, "b-names-a", lambda s: True), wait(NS, "raw-id", lambda s: True), wait(NS, "nowhere", lambda s: True)]
+    time.sleep(150)   # at least one more resync of each: a refusal must be stable, not a first-read artefact
+    refused = [state(NSB, "b-names-a")[0], state(NS, "raw-id")[0], state(NS, "nowhere")[0]]
+    calls_after_refusals = audit_calls()
+
+    # 2. the same name in the namespace that owns it
+    history(NS, "h-a", "req-a")
+    history(NS, "h-big", "req-big")
+    history(NS, "h-huge", "req-huge")
+    a = wait(NS, "h-a", lambda s: s.get("request_id") == ids["req-a"] and len(s.get("changes") or []) == 3)
+    big = wait(NS, "h-big", lambda s: len(s.get("changes") or []) == 250)
+    huge = wait(NS, "h-huge", lambda s: len(s.get("changes") or []) == 500)
+    time.sleep(20)
+    b_again = state(NSB, "b-names-a")[0]
+    log = admin("GET", "/_admin/log")
+    aud = [e for e in log if e["path"].endswith("/audits")]
+    audited_ids = sorted({int(e["path"].split("/")[-2]) for e in aud})
+    sa, sbig, shuge = (a.get("status") or {}), (big.get("status") or {}), (huge.get("status") or {})
+    blob = json.dumps([sa, sbig, shuge])
+    non_get_after_setup = [e for e in log if e["method"] != "GET" and not e["path"].endswith("/requests")]
+
+    def clean(o):
+        s = o.get("status") or {}
+        return not s.get("request_id") and not s.get("changes")
+    checks = {
+        "refused_b_names_a_resolves_nothing": clean(refused[0]),
+        "refused_raw_ticket_id_resolves_nothing": clean(refused[1]),
+        "refused_unknown_name_resolves_nothing": clean(refused[2]),
+        "refusals_made_zero_audit_calls": len(calls_after_refusals) == 0,
+        "own_namespace_returns_changes": sa.get("request_id") == ids["req-a"] and len(sa.get("changes") or []) == 3
+                                         and sa["changes"][0] == {"at": "2026-12-01T10:00:00Z", "from": "", "to": "new"},
+        "paged_250_audits_in_three_pages": len(sbig.get("changes") or []) == 250 and sbig.get("truncated") is False,
+        "cap_marks_truncated": shuge.get("truncated") is True and len(shuge.get("changes") or []) == 500,
+        "only_owned_ids_audited": set(audited_ids) <= {ids["req-a"], ids["req-big"], ids["req-huge"]},
+        "agent_credential_on_every_audit_call": bool(aud) and all(e.get("who") == "agent" for e in aud),
+        "agent_credential_nowhere_else": all(e.get("who") in (None, "other") for e in log if not e["path"].endswith("/audits")),
+        "page_size_100": all(e["query"].get("page[size]") == ["100"] for e in aud),
+        "only_at_from_to": all(set(c) == {"at", "from", "to"} for c in (sa.get("changes") or []) + (sbig.get("changes") or [])),
+        "no_pii_in_status": not any(w in blob for w in ("private note body", "mail body", "agent@example.test", "888", "777")),
+        "read_only_no_writes_to_audits_or_tickets": not non_get_after_setup and all(e["method"] == "GET" for e in aud),
+        "b_still_resolves_nothing_after_a_resolved": clean(b_again),
+    }
+    res = {"case": name, "ids": ids, "audit_calls_after_refusals": len(calls_after_refusals),
+           "audited_ids": audited_ids, "n_audit_calls": len(aud), "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    for ns_, n_ in ((NSB, "b-names-a"), (NS, "raw-id"), (NS, "nowhere"), (NS, "h-a"), (NS, "h-big"), (NS, "h-huge")):
+        k("-n", ns_, "delete", f"{HG}.{GROUP}", n_, "--wait=true", "--timeout=120s", check=False)
+    return res["pass"]
+
+
+SPECIAL = {"history": history_case, "comments": comments_case, "queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
            "revoked-delete": token_case, "forbidden-delete": forbidden_delete}
 
 
@@ -449,7 +560,8 @@ if __name__ == "__main__":
         "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestConfiguration",
         "metadata": {"name": "e2e", "namespace": NS},
         "spec": {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": NS, "key": "access_token"}}}}}))
-    k("-n", NS, "apply", "-f", "-", inp=json.dumps({
+    # only where the comments kind is installed (the history stack does not install it)
+    k("-n", NS, "apply", "-f", "-", check=False, inp=json.dumps({
         "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestCommentsConfiguration",
         "metadata": {"name": "e2e-comments", "namespace": NS},
         "spec": {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": NS, "key": "access_token"}}}}}))

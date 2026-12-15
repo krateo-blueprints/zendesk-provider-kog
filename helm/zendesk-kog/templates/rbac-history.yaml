@@ -1,0 +1,40 @@
+{{- /*
+  The read access the history kind's controller needs, as the identity snowplow derives from its
+  authn-exchanged token: get the ZendeskRequest named by spec.requestRef (to read its status.id) and get
+  the RESTAction. Nothing else: no list, no watch, no Secret, no write. The group is the one the authn
+  `ServiceAccount` mapping assigns to the controller's ServiceAccount (authn owns that mapping; this
+  chart cannot know the controller's generated ServiceAccount name).
+*/ -}}
+{{- if .Values.restDefinitions.history.enabled }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-history-reader
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [{{ .Values.resourceGroup | quote }}]
+    resources: [zendeskrequests]
+    verbs: [get]
+  - apiGroups: [templates.krateo.io]
+    resources: [restactions]
+    verbs: [get]
+    resourceNames: [{{ .Release.Name }}-request-history]
+{{- with .Values.restDefinitions.history.controllerGroup }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $.Release.Name }}-history-reader
+  labels:
+    {{- include "zendesk-kog.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $.Release.Name }}-history-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ . | quote }}
+{{- end }}
+{{- end }}

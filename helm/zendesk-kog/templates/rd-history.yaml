@@ -64,8 +64,8 @@ spec:
   filter: |-
     {
       request_id: (.request.id // null),
-      changes: [ {{ range $i := until (int $pages) }}{{ if $i }}, {{ end }}(.audits{{ add $i 1 }}[]? | .changes[]?){{ end }} ],
-      truncated: ([.audits{{ $pages }}[]? | .has_more] | any(. == true))
+      changes: [ {{ range $i := until (int $pages) }}{{ if $i }}, {{ end }}((.audits{{ add $i 1 }} // []) | (if type == "array" then .[] else . end) | .changes[]?){{ end }} ],
+      truncated: ([(.audits{{ $pages }} // []) | (if type == "array" then .[] else . end) | .has_more] | any(. == true))
     }
   api:
     # 1. SCOPE CHECK. The ticket id is never taken from the history resource: it is read from the
@@ -76,7 +76,8 @@ spec:
     - name: request
       path: ${ "/apis/{{ $reqGroupVersion }}/namespaces/" + (.namespace | gsub("[^a-z0-9.-]"; "")) + "/{{ $reqPlural }}/" + ((.spec.requestRef // "") | gsub("[^a-z0-9.-]"; "")) }
       continueOnError: true
-      filter: '{id: (.status.id // null)}'
+      # A step's filter sees the resolve dict, with the raw response under the step's own name.
+      filter: '{id: (.request.status.id // null)}'
 {{- range $i := until (int $pages) }}
 {{- $n := add $i 1 }}
     - name: audits{{ $n }}
@@ -85,7 +86,7 @@ spec:
         {{- if eq $i 0 }}
         iterator: '[ .request | select(type == "object") | select((.id | type) == "number" and .id > 0 and .id == (.id | floor)) | {id: (.id | floor), cursor: ""} ]'
         {{- else }}
-        iterator: '[ .audits{{ $i }}[]? | select(.has_more == true and (.cursor | type) == "string" and .cursor != "") | {id: .id, cursor: .cursor} ]'
+        iterator: '[ (.audits{{ $i }} // []) | (if type == "array" then .[] else . end) | select(type == "object" and .has_more == true and (.cursor | type) == "string" and .cursor != "") | {id: .id, cursor: .cursor} ]'
         {{- end }}
       path: ${ "/api/v2/tickets/" + (.id | tostring) + "/audits?page[size]=100" + (if .cursor != "" then "&page[after]=" + (.cursor | @uri) else "" end) }
       endpointRef:
@@ -93,11 +94,11 @@ spec:
         namespace: {{ $ep.namespace }}
       # Only the status changes survive: no author, no comment body, no other audit event.
       filter: |-
-        {
-          id: (.audits[0].ticket_id // null),
-          has_more: (.meta.has_more // false),
-          cursor: (.meta.after_cursor // ""),
-          changes: [ (.audits // [])[] | .created_at as $at | (.events // [])[]
+        .audits{{ $n }} as $r | {
+          id: ($r.audits[0].ticket_id // null),
+          has_more: ($r.meta.has_more // false),
+          cursor: ($r.meta.after_cursor // ""),
+          changes: [ ($r.audits // [])[] | .created_at as $at | (.events // [])[]
                      | select(.type == "Create" or .type == "Change")
                      | select(.field_name == "status")
                      | {at: $at, from: ((.previous_value // "") | tostring), to: ((.value // "") | tostring)} ]

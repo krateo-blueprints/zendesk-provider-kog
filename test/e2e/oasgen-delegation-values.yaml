@@ -1,0 +1,18 @@
+# oasgen-provider values that let the generated rest-dynamic-controllers delegate to snowplow
+# (observeApiRef): the two URLs and the projected, audience-bound ServiceAccount token.
+rdc:
+  env:
+    URL_SNOWPLOW: http://snowplow.krateo-system.svc.cluster.local:8081
+    URL_AUTHN: http://authn.krateo-system.svc.cluster.local:8082
+  volumes:
+    - name: authn-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: authn
+              expirationSeconds: 3600
+              path: token
+  volumeMounts:
+    - name: authn-token
+      mountPath: /var/run/secrets/krateo.io/serviceaccount
+      readOnly: true

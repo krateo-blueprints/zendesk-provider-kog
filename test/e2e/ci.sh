@@ -70,7 +70,7 @@ src = open("$ROOT/test/e2e/cases.py").read()
 import runpy, os
 os.environ.setdefault("KC", "x"); os.environ.setdefault("CTX", "x"); os.environ.setdefault("NS", "x")
 m = runpy.run_path("$ROOT/test/e2e/cases.py", run_name="not_main")
-print(" ".join(n for n in list(m["CASES"]) + list(m["SPECIAL"]) if n != "cap"))
+print(" ".join(n for n in list(m["CASES"]) + list(m["SPECIAL"]) if n not in ("cap", "history")))  # history needs its own stack: test/e2e/history.sh
 PY
 )
 [ -n "$NAMES" ] || fail "no case names"
