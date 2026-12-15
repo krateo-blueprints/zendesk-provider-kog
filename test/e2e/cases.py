@@ -436,6 +436,7 @@ def comments_case(name):
     res = {"case": name, "n_comments": len(cs), "foreign_ready": (fc.get("Ready") or {}).get("message"),
            "checks": checks, "pass": all(checks.values())}
     print(json.dumps(res))
+    k("-n", NS, "delete", f"{CG}.{GROUP}", "--all", "--wait=true", "--timeout=120s", check=False)  # none left to hold the RD finalizer
     return res["pass"]
 
 
