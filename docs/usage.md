@@ -4,7 +4,7 @@ title: zendesk-provider-kog — usage
 description: How to run the blueprint — prerequisites, install zendesk-kog, create each organisation's end-user token Secret, render its ZendeskRequestConfiguration with zendesk-organisations, file a ZendeskRequest, and the day-two operations.
 resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
 tags: [install, helm, zendesk, requests, token-rotation]
-timestamp: 2026-11-16T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Usage
@@ -106,6 +106,24 @@ rest-dynamic-controller walks the user's requests, does not find the token, and 
 request. On the next observe it finds it and projects `status.id`, `status.status`,
 `status.html_url` and the other status fields.
 
+## 5. Read the conversation and reply (optional)
+
+Enable the two optional kinds on `zendesk-kog` and ask `zendesk-organisations` for their Configurations:
+
+```console
+$ helm upgrade zendesk oci://ghcr.io/krateo-blueprints/charts/zendesk-kog --reuse-values \
+    --version <version> --namespace krateo-system \
+    --set restDefinitions.conversation.enabled=true --set restDefinitions.reply.enabled=true
+# organisations.yaml: conversation: true and reply: true on the organisation, then helm upgrade
+$ kubectl apply -f samples/40-conversation.yaml -f samples/50-reply.yaml   # set request_id to your request's id
+$ kubectl get zendeskrequestconversation cluster-unreachable -n krateo-system -o jsonpath='{.status.comments}'
+```
+
+`request_id` is the `status.id` of the `ZendeskRequest`. Both kinds use the same end-user token as the
+request kind, never an admin or agent token. A reply is sent once per `spec.reference`
+([the delivery guarantee](./api.md#zendeskrequestreply-zendeskogenkrateoiov1alpha1)); the comment ends
+with a line `[krateo-ref: <reference>]`.
+
 ## Day-two operations
 
 - **Watch requests.** `kubectl get zendeskrequests -A` lists them; `status.html_url` is
@@ -117,6 +135,9 @@ request. On the next observe it finds it and projects `status.id`, `status.statu
 - **Rotate tokens.** With `tokenRotation: true`, External Secrets Operator refreshes each
   organisation's token every `tokenRotation.refreshInterval` and writes the new pair into
   the same Secret. Without it, replace the Secret's `access_token` before it expires.
+- **Conversation freshness.** `status.comments` refreshes on the controller's resync, so an agent's reply
+  shows within minutes, not seconds. A thread over 100 public comments shows only the newest `maxComments`
+  and `status.truncated: true`.
 - **Many requests per user.** A token user with more than `listMaxPages` × 100 requests
   makes the walk reach its cap, which is an error; raise
   `restDefinitions.request.listMaxPages` (at most 1000).

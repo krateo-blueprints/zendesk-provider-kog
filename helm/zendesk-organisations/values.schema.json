@@ -53,6 +53,14 @@
           "oauthClientId": {
             "type": "string",
             "description": "Identifier of the public OAuth client this organisation's token was authorized with (one client per customer; no secret exists or is used). Required with tokenRotation."
+          },
+          "conversation": {
+            "type": "boolean",
+            "description": "Also render a ZendeskRequestConversationConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestConversation kind (zendesk-kog restDefinitions.conversation.enabled) can read its requests' conversations. Adds the kind's Role rules to requesterGroups. Default false."
+          },
+          "reply": {
+            "type": "boolean",
+            "description": "Also render a ZendeskRequestReplyConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestReply kind (zendesk-kog restDefinitions.reply.enabled) can add comments. Adds the kind's Role rules to requesterGroups. Default false."
           }
         }
       }

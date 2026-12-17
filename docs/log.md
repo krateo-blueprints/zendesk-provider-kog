@@ -4,12 +4,34 @@ title: zendesk-provider-kog — log
 description: Curated chronological history of zendesk-provider-kog — notable changes and decisions, not a generated changelog.
 resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
 tags: [log, history]
-timestamp: 2026-11-11T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Log
 
 Curated history; release notes live in GitHub Releases.
+
+## 2026-12-17 — read a request's conversation and reply to it, as the end user
+
+Two optional kinds, off by default so every existing render is byte-identical: `ZendeskRequestConversation`
+(`restDefinitions.conversation`), a read-only `get` on `GET /api/v2/requests/{request_id}/comments` whose
+status mirrors the request's public comments, and `ZendeskRequestReply` (`restDefinitions.reply`), a
+`dispatch` on `PUT /api/v2/requests/{request_id}` that adds one public comment and optionally solves the
+request. Both use the end-user bearer token the request kind uses: no admin or agent credential, and the
+Tickets API is still never called (the 2026-11-22 decision stands).
+
+Decisions: (1) oasgen-provider cannot paginate a `get` verb (pagination is `findby` / `correlation.observe`
+only), so the conversation is one Zendesk page of 100, the cap `maxComments` is applied in the
+`responseTransform`, and `truncated` is the signal. (2) Zendesk documents no `users` side-load on the
+request comment list, so `author_role` is derived (the opening comment's author is the requester) and says
+`unknown` when that comment was not read. (3) A comment has no id an end user can set, so the reply's
+correlation token is written into the comment as a last line `[krateo-ref: <reference>]`; that line is
+visible to agents, and the owner may prefer another trade-off (see `docs/api.md`). (4) Each generated kind
+reads its own `<Kind>Configuration`, so `zendesk-organisations` renders one per kind, naming the same Secret.
+
+Tests: helm-unittest for both templates (disabled renders nothing), `test/contract/test_comments_reply.py`
+(projection, reply body allowlist, bearer only, against the fake Zendesk, in `charts.yaml`), and the
+`conversation`, `reply` and `reply-lost` cases of the kind end-to-end suite. Not run against a real Zendesk.
 
 ## 2026-12-05 — ZendeskRequest gains an optional `queue`
 

@@ -4,7 +4,7 @@ title: zendesk-provider-kog — examples
 description: Index of the runnable samples under samples/.
 resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
 tags: [examples, zendesk, requests]
-timestamp: 2026-11-16T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Examples
@@ -20,6 +20,13 @@ The runnable manifests live in `samples/`. Both assume the `krateo-system` names
 - [samples/30-request.yaml](../samples/30-request.yaml): a `ZendeskRequest`
   (`cluster-unreachable`, `kind: Bug`, `priority: high`) with an empty `krateo_reference`,
   so it is held until you patch in a unique token such as its own `metadata.uid`.
+
+- [samples/40-conversation.yaml](../samples/40-conversation.yaml): a
+  `ZendeskRequestConversationConfiguration` and a `ZendeskRequestConversation` that mirrors the
+  public comments of request `4242` into its status. Needs `restDefinitions.conversation.enabled`.
+- [samples/50-reply.yaml](../samples/50-reply.yaml): a `ZendeskRequestReplyConfiguration` and a
+  `ZendeskRequestReply` that adds one public comment to request `4242`. Needs
+  `restDefinitions.reply.enabled`.
 
 ## Walk-throughs
 

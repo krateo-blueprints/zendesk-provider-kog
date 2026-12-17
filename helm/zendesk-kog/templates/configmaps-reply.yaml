@@ -1,0 +1,16 @@
+{{- /*
+The ConfigMap embedding the reply kind's hand-curated OAS subset (assets/reply.yaml), run through
+`tpl` so servers[0].url resolves to zendesk.baseUrl. Renders only when
+restDefinitions.reply.enabled (off by default).
+*/ -}}
+{{- if .Values.restDefinitions.reply.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-reply
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+data:
+  reply.yaml: |
+{{ tpl (.Files.Get "assets/reply.yaml") . | indent 4 }}
+{{- end }}

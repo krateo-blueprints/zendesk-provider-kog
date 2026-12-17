@@ -3,8 +3,8 @@ type: API
 title: zendesk-provider-kog — API
 description: The CRDs this blueprint contributes — the RestDefinition input to oasgen-provider and the generated ZendeskRequest custom resource with its ZendeskRequestConfiguration — and the Zendesk Requests API operations rest-dynamic-controller calls.
 resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
-tags: [restdefinition, crd, zendeskrequest, dispatch, correlation]
-timestamp: 2026-11-16T00:00:00Z
+tags: [restdefinition, crd, zendeskrequest, conversation, reply, dispatch, correlation]
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # API
@@ -182,9 +182,150 @@ spec:
 The `zendesk-organisations` chart renders one per organisation
 ([configuration](./configuration.md#organisations-the-zendesk-organisations-chart)).
 
+## The conversation and reply kinds (optional, off by default)
+
+Two more `RestDefinition`s ship in `zendesk-kog`, each behind its own value and rendering nothing
+until enabled, so an existing install renders byte-identically. Both run as the same end user, with the
+same end-user bearer token as `ZendeskRequest`, and never call the Tickets API. Because oasgen-provider
+generates one `<Kind>Configuration` per kind and a generated controller reads the Configuration of the kind
+it serves, each kind has a Configuration of its own that names the same token Secret; `zendesk-organisations`
+renders it with `organisations[].conversation` / `.reply` (see [configuration](./configuration.md)).
+
+### `ZendeskRequestConversation` (`zendesk.ogen.krateo.io/v1alpha1`)
+
+`restDefinitions.conversation.enabled`. One CR per Zendesk request; its status mirrors the request's public
+comments.
+
+```yaml
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestConversation
+metadata: {name: cluster-unreachable, namespace: tenant-acme}
+spec:
+  configurationRef: {name: acme, namespace: tenant-acme}   # a ZendeskRequestConversationConfiguration
+  request_id: 4242                                          # the Zendesk request id = ZendeskRequest status.id
+status:
+  comment_count: 3
+  truncated: false
+  comments:                                                 # oldest first, public only, the last N
+    - {id: 9001, author_id: 777, author_role: requester, body: "The API server of prod-eu-1 times out.", created_at: "2026-12-17T09:40:00Z"}
+    - {id: 9002, author_id: 888, author_role: other,     body: "Is the VPN up?",                         created_at: "2026-12-17T09:52:00Z"}
+    - {id: 9003, author_id: 777, author_role: requester, body: "Yes.",                                  created_at: "2026-12-17T09:58:00Z"}
+```
+
+RestDefinition: a single read-only `get` verb, `GET /api/v2/requests/{request_id}/comments` with the static
+queries `page[size]=100` and `sort=-created_at`, and a `responseTransform` that keeps public comments, orders
+them, keeps the last `restDefinitions.conversation.maxComments` (default 50, range 1 to 100) and returns them
+oldest first. There is no create, update or delete verb: the controller only reads, on every resync
+(minutes, not seconds), and deleting the CR never calls Zendesk. `spec.request_id` is the OAS path parameter,
+so it is the CR's key; editing it afterwards is refused (`SpecChangeNoUpdateVerb`): create a new CR.
+
+- `author_role` is **derived**: `requester` is the author of the request's opening comment; `other` is
+  anyone else (an agent, or a collaborator the requester cc'd, which cannot be told apart); `unknown` when
+  the thread is longer than the one page read, so the opening comment was not seen. Zendesk's reference
+  documents no `users` side-load on this endpoint (it appears only under Show Request), so the controller
+  cannot read an agent flag from there. `author_id` is always present.
+- `truncated` is true when the request has more public comments than `comments` holds, because of the cap or
+  because it exceeds one page (100).
+- A reply sent by `ZendeskRequestReply` carries a last line `[krateo-ref: <reference>]`; the projection
+  removes it from `body`.
+
+**oasgen-provider constraint behind the cap.** The cap is a single page because a `get` verb cannot
+paginate: in oasgen-provider's `docs/api.md` the per-verb table lists `identifiersMatchPolicy`, `pagination`
+as "`findby` only (CEL-enforced)", and `correlation.observe` is the only other place a walk is declared
+(dispatch section). A `findby` returns the one item that matches, not a projected list, so it cannot carry a
+comment list either. Hence one page of 100, the cap applied in jq, `truncated` as the honest signal.
+
+### `ZendeskRequestReply` (`zendesk.ogen.krateo.io/v1alpha1`)
+
+`restDefinitions.reply.enabled`. One CR sends one public comment, optionally marking the request solved.
+
+```yaml
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestReply
+metadata: {name: cluster-unreachable-thanks, namespace: tenant-acme}
+spec:
+  configurationRef: {name: acme, namespace: tenant-acme}   # a ZendeskRequestReplyConfiguration
+  request_id: 4242
+  body: "Thanks, the cluster is reachable again."
+  solved: true                                              # optional; sent only when true
+  reference: 7b1f6c1e-1d1a-4a43-9d4e-5f1c2f7a9a01           # required, 1-64 of A-Za-z0-9._-, unique per reply
+status:                                                     # projected from the matched comment
+  id: 9004
+  author_id: 777
+  created_at: "2026-12-17T10:05:00Z"
+```
+
+| field | type | notes |
+|---|---|---|
+| `configurationRef` | object `{name, namespace}` | the `ZendeskRequestReplyConfiguration` carrying the end-user bearer token |
+| `request_id` | integer (**required**) | the Zendesk request to comment on (path parameter) |
+| `body` | string (**required**, min length 1) | the reply text, one public comment |
+| `solved` | boolean | also mark the request solved. Sent only when `true`. Zendesk allows it only when the request's `can_be_solved_by_me` is true |
+| `reference` | string (**required**, `^[A-Za-z0-9._-]{1,64}$`) | correlation token (a UUID, or the CR's `metadata.uid`). Changing it sends a **new** comment |
+
+RestDefinition: a `dispatch` verb, `PUT /api/v2/requests/{request_id}`, whose `requestTransform` is an
+allowlist:
+
+```text
+{request: {
+   comment: {body: <.body> + "\n\n[krateo-ref: " + <.reference> + "]"},
+   solved:  true                                        (only when .solved is true)
+}}
+```
+
+Nothing else is sent: not `requester`, `additional_collaborators`, `status`, nor the `public` flag (a request
+comment from an end user is public). The correlation is `fromSpec: reference`, `echoedAt: .reference`, with an
+observe walking `GET /api/v2/requests/{request_id}/comments` (`page[size]=100`, `sort=-created_at`, cursor
+pagination, `maxPages` = `restDefinitions.reply.listMaxPages`, default 5), whose per-item `responseTransform`
+reads the reference back from the last line of the comment text.
+
+**Why the reference is in the comment.** Zendesk gives an end user no id to set on a comment (the
+"Krateo reference" custom field the request kind uses belongs to the ticket, not to a comment), so the text is
+the only place that comes back on a listed comment. The cost is visible: agents see a last line
+`[krateo-ref: <reference>]` under the customer's reply. The alternatives are a correlation on the comment text
+itself (no marker, but two identical replies, such as "Thanks", would be one reply, and any whitespace
+normalisation by Zendesk would make a comment unfindable) or no correlation, which a `dispatch` verb does not
+allow. The marker is the owner's decision to keep or change.
+
+**Delivery guarantee, exactly.** The natural key is `(request_id, reference)`.
+
+- Sent **at most once** per key by the controller. Observe runs first: a comment carrying the reference found
+  in the newest `listMaxPages` x 100 comments means Ready and nothing fires; every page read and absent means
+  the PUT fires; a walk that stops early (cap reached, `has_more` without a cursor) is an error, never
+  absence. After a successful PUT the controller records `krateo.io/dispatched-token` and never sends the
+  token again, even if the comment is not found.
+- A **refused** PUT (400, 422, and 401 on 0.82.0 and later) stored nothing and is retried; that cannot
+  duplicate. A PUT that **reached Zendesk with no usable answer** (5xx, a dropped connection) is **not sent
+  again**: the CR stays `Ready=False`, reason `CreateOutcomeUnknown`, exactly as for `ZendeskRequest`
+  (see "Held at CreateOutcomeUnknown" above): if the comment exists, clear the
+  `krateo.io/external-create-pending` annotation and the next observe finds it by its reference; if it does
+  not, the same step sends it.
+- Therefore a duplicate comment needs a human or a client: two CRs with **different** references are two
+  replies by design; two CRs with the **same** reference on the same request are one reply (the second finds
+  the first's comment and never sends).
+- If Zendesk altered the last line of a comment, the reply would be sent but never found: the CR goes
+  `Unavailable`, reason `DispatchedButNotObserved`, after 5 checks and nothing is re-sent. Not observed on a
+  real Zendesk (this change was built without calling one); the CI end-to-end measures the loop against the
+  fake.
+- Deleting the CR never calls Zendesk: the comment stays (end users cannot delete comments).
+
+### What the portal calls
+
+All through the Kubernetes API, as the signed-in user (RBAC: `zendesk-organisations` `requesterGroups` adds
+the rules when `conversation` / `reply` are set):
+
+1. **Read the conversation.** Create once per request, `ZendeskRequestConversation` with
+   `spec.request_id: <ZendeskRequest status.id>` (the sample uses the request's id in its name), then
+   `GET /apis/zendesk.ogen.krateo.io/v1alpha1/namespaces/<ns>/zendeskrequestconversations/<name>` and read
+   `status.comments`, `status.comment_count`, `status.truncated`. Status refreshes on the controller's resync,
+   so a new agent reply shows within minutes.
+2. **Reply.** `POST /apis/zendesk.ogen.krateo.io/v1alpha1/namespaces/<ns>/zendeskrequestreplies` with
+   `spec.request_id`, `spec.body`, optional `spec.solved`, and a client-generated UUID in `spec.reference`.
+   Poll the CR until `Ready=True` (`status.id` is the comment id). Generate a new UUID for each new reply.
+
 ## Zendesk operations
 
-The OAS asset declares two operations on `/api/v2/requests`, both authenticated with the
+The request OAS asset declares two operations on `/api/v2/requests`, both authenticated with the
 end user's bearer token:
 
 | operation | method | used by |
@@ -193,3 +334,26 @@ end user's bearer token:
 | `listRequests` | GET | the correlation observe (`RequestPage`: `requests`, `meta.has_more`, `meta.after_cursor`, `meta.before_cursor`) |
 
 The Tickets API is never called.
+
+The two optional kinds add (each in its own OAS asset, same bearer scheme):
+
+| operation | method | used by |
+|---|---|---|
+| `listRequestComments` | GET `/api/v2/requests/{request_id}/comments` | the conversation kind's `get`; the reply kind's correlation observe |
+| `updateRequest` | PUT `/api/v2/requests/{request_id}` | the reply kind's dispatch |
+
+What was relied on, from Zendesk's published Requests reference
+(<https://developer.zendesk.com/api-reference/ticketing/tickets/ticket-requests/>): "End users can only see
+public comments and certain fields of a ticket." The List Comments endpoint takes `role`
+(`agent` or `end_user`, "If not specified it does not filter") and `since`; "By default, comments are sorted
+by creation date in ascending order", and under cursor pagination `sort` takes `created_at` or
+`-created_at`; cursor pagination is the recommended mode. A comment has `id`, `type`, `request_id`, `body`,
+`html_body`, `plain_body`, `public`, `author_id`, `attachments`, `created_at`. Update Request "Updates a
+request with a comment or collaborators (cc's)" and "can't be used to update other request attributes";
+its writable properties are `comment`, `solved` and `additional_collaborators`; it needs the
+`requests:write` scope and the example body is `{"request": {"comment": {"body": "Thanks!"}}}`; "End users
+can mark requests as solved only if the request's `can_be_solved_by_me` property is true."
+
+Not documented for this endpoint, so relied on as unverified against a real instance: `page[size]` and the
+`meta.has_more` / `meta.after_cursor` envelope on the comment list (documented for List Requests and
+Zendesk's cursor pagination in general), and a `users` side-load (not used).

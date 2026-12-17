@@ -47,3 +47,12 @@ jobs:
             helm unittest "$tmp/$c"; n=$((n+1))
           done
           [ "$n" -ge 1 ] || { echo "::error::no chart with tests found"; exit 1; }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: offline contract test of the conversation and reply kinds (against the fake Zendesk, no cluster)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml==6.0.2
+          jq --version
+          python3 -I test/contract/test_comments_reply.py

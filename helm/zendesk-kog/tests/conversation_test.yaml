@@ -1,0 +1,84 @@
+suite: zendesk-kog conversation kind (read a request's conversation)
+templates:
+  - templates/rd-conversation.yaml
+  - templates/configmaps-conversation.yaml
+release:
+  name: zendesk-kog
+  namespace: krateo-system
+set:
+  zendesk.baseUrl: https://krateo.zendesk.com
+tests:
+  - it: renders nothing by default, so existing installs render byte-identically
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: enabled, the RestDefinition is a read-only get on the request's comments
+    set:
+      restDefinitions.conversation.enabled: true
+    template: templates/rd-conversation.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-conversation}
+      - equal: {path: spec.oasPath, value: configmap://krateo-system/zendesk-kog-conversation/conversation.yaml}
+      - equal: {path: spec.resource.kind, value: ZendeskRequestConversation}
+      - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: get}
+      - equal: {path: "spec.resource.verbsDescription[0].method", value: GET}
+      - equal: {path: "spec.resource.verbsDescription[0].path", value: "/api/v2/requests/{request_id}/comments"}
+      - equal:
+          path: "spec.resource.verbsDescription[0].queries"
+          value:
+            - {name: "page[size]", value: "100"}
+            - {name: sort, value: "-created_at"}
+      - equal: {path: spec.resource.additionalStatusFields, value: [comments, comment_count, truncated]}
+
+  - it: has no write verb of any kind
+    set:
+      restDefinitions.conversation.enabled: true
+    template: templates/rd-conversation.yaml
+    asserts:
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].action", pattern: "create|update|delete|dispatch"}
+      - notExists: {path: "spec.resource.verbsDescription[1]"}
+
+  - it: the cap is a value, defaulting to 50, applied in the projection
+    set:
+      restDefinitions.conversation.enabled: true
+    template: templates/rd-conversation.yaml
+    asserts:
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: '\| \(\$pub \| \.\[:50\]\) as \$win'}
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: 'truncated: \(\$more or \(\$pub \| length\) > 50\)'}
+
+  - it: maxComments changes the cap
+    set:
+      restDefinitions.conversation.enabled: true
+      restDefinitions.conversation.maxComments: 7
+    template: templates/rd-conversation.yaml
+    asserts:
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: '\.\[:7\]'}
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: '> 7\)'}
+
+  - it: the projection keeps public comments only and the five declared fields
+    set:
+      restDefinitions.conversation.enabled: true
+    template: templates/rd-conversation.yaml
+    asserts:
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: 'select\(\.public != false\)'}
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: 'id: \.id,\n\s+author_id: \.author_id,\n\s+author_role: .*\n\s+body: .*\n\s+created_at: \.created_at\n'}
+
+  - it: refuses to render without the instance URL
+    set:
+      restDefinitions.conversation.enabled: true
+      zendesk.baseUrl: ""
+    template: templates/rd-conversation.yaml
+    asserts:
+      - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: the OAS ConfigMap points at the instance and declares the read, with no write
+    set:
+      restDefinitions.conversation.enabled: true
+    template: templates/configmaps-conversation.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-conversation}
+      - matchRegex: {path: 'data["conversation.yaml"]', pattern: "servers:\\n- url: 'https://krateo.zendesk.com'"}
+      - matchRegex: {path: 'data["conversation.yaml"]', pattern: "\\n  /api/v2/requests/\\{request_id\\}/comments:\\n    get:\\n"}
+      - notMatchRegex: {path: 'data["conversation.yaml"]', pattern: "\\n    (post|put|patch|delete):"}
+      - notMatchRegex: {path: 'data["conversation.yaml"]', pattern: "svc.cluster.local|plugin"}

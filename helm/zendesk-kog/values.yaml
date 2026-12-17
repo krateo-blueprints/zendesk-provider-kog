@@ -60,6 +60,27 @@ restDefinitions:
     # "not found".
     listMaxPages: 50
 
+  # Read-only kind: one CR per Zendesk request, whose status mirrors the request's PUBLIC comments (the
+  # conversation: the end user's own and the agents' replies), read as the same end user. Off by default.
+  # Needs its own ZendeskRequestConversationConfiguration per organisation (zendesk-organisations renders it
+  # with organisations[].conversation: true). See templates/rd-conversation.yaml.
+  conversation:
+    enabled: false
+    kind: ZendeskRequestConversation
+    # The last N public comments kept in status, in [1, 100]. A get verb reads one Zendesk page (the
+    # biggest, 100), so the cap cannot exceed it; status.truncated says when comments were dropped.
+    maxComments: 50
+
+  # Fire-once kind: one CR sends one public comment (and optionally solves the request) as the end user.
+  # Off by default. Needs its own ZendeskRequestReplyConfiguration per organisation (zendesk-organisations,
+  # organisations[].reply: true). See templates/rd-reply.yaml.
+  reply:
+    enabled: false
+    kind: ZendeskRequestReply
+    # Pages (100 comments each, newest first) walked to find a reply's reference, in [1, 1000]. Reaching
+    # it is an error, never "not found". A reply is on the first page until 100 newer comments exist.
+    listMaxPages: 5
+
 # Kubernetes API group the generated CRDs register under. The request kind is
 # served at <group>/v2 (oasgen takes the version from the OAS asset's
 # info.version); its Configuration kind at <group>/v1alpha1.

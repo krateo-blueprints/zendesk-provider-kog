@@ -1,0 +1,88 @@
+openapi: 3.0.3
+info:
+  title: Zendesk Requests API - Request comments (KOG subset)
+  version: v1alpha1
+  description: Hand-curated OpenAPI 3.0 subset for the public comments of one Zendesk Request
+    (the END-USER view of a ticket, GET /api/v2/requests/{request_id}/comments), called directly by
+    rest-dynamic-controller. The bearer token is an end user's OAuth access token (scope
+    requests:read), so only the comments that user may see - the public ones - are ever returned;
+    the Tickets API is never called. This resource is read-only: there is no create, update or
+    delete, so a ZendeskRequestConversation CR names a request and mirrors its conversation into status.
+
+    RequestComments is the response AFTER the get verb's responseTransform, which reduces Zendesk's
+    page (newest comment first) to the last N public comments in chronological order, and derives
+    author_role from the opening comment's author. It is not Zendesk's own shape.
+servers:
+- url: '{{ .Values.zendesk.baseUrl }}'
+  description: The Zendesk instance.
+security:
+- bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OAuth access token of the customer's Zendesk END USER (support contact), obtained
+        through the authorization-code grant. Never an admin, agent or client_credentials token.
+  schemas:
+    Comment:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Zendesk comment id.
+        author_id:
+          type: integer
+          format: int64
+          description: Zendesk user id of the author.
+        author_role:
+          type: string
+          description: "requester - the end user who filed the request (the author of its opening
+            comment); other - anyone else, an agent or a collaborator the requester cc'd; unknown -
+            the thread is longer than one page, so its opening comment was not read and the
+            requester cannot be told apart. Zendesk does not document a users side-load on this
+            endpoint, so the role is derived, not read."
+        body:
+          type: string
+          description: Plain-text body (plain_body, else body). A trailing reply reference added by
+            ZendeskRequestReply is removed.
+        created_at:
+          type: string
+    RequestComments:
+      type: object
+      properties:
+        comments:
+          type: array
+          description: The last comments of the request, oldest first, public only.
+          items:
+            $ref: '#/components/schemas/Comment'
+        comment_count:
+          type: integer
+          description: Length of comments.
+        truncated:
+          type: boolean
+          description: True when the request has more public comments than comments holds (the
+            configured cap, or Zendesk's one page of 100).
+paths:
+  /api/v2/requests/{request_id}/comments:
+    get:
+      operationId: listRequestComments
+      summary: List the public comments of one of the token user's Requests
+      tags:
+      - request
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        description: Zendesk request (ticket) id, e.g. ZendeskRequest status.id.
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestComments'

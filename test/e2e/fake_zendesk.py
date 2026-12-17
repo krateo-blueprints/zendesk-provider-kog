@@ -22,6 +22,17 @@ Every API call is recorded (method, path, query, the Accept header sent (null wh
 a bearer token was sent, the POST body)
 and read back through /_admin/log, which is how the walk's page-request COUNT is measured.
 
+Request comments (the end-user Requests API), also from Zendesk's published reference:
+  - GET /api/v2/requests/{request_id}/comments lists the request's PUBLIC comments (an end user sees
+    nothing else), oldest first by default. Cursor pagination when page[size] is sent
+    (meta.has_more / meta.after_cursor, as on /api/v2/requests); sort=-created_at (cursor mode) or
+    sort_order=desc (offset mode) reverses it. `role` filters agent / end_user. Comment fields:
+    id, type, request_id, body, html_body, plain_body, public, author_id, attachments, created_at.
+    No `users` side-load is served, because Zendesk documents none for this endpoint.
+  - PUT /api/v2/requests/{request_id} takes {"request": {"comment": {"body": ...}, "solved": true}}
+    and adds the comment as the token's end user. The fake RECORDS whatever body it gets (it does not
+    reject unknown fields, so a test can prove none was sent) and answers 200 with the request.
+
 Admin hooks (no auth, test only):
   POST /_admin/reset  {"fill": N, "refs": {"<index>": "<token>"}, "final": "absent|null|present",
                        "contradict_at_page": K|null, "ref_field": ID,
@@ -43,7 +54,12 @@ Admin hooks (no auth, test only):
   force_cursor is a TEST-ONLY DEVIATION from Zendesk: it answers in cursor mode (page size 100)
   even when page[size] is absent, so the controller's walk can be measured against a client that
   cannot send page[size]. Results obtained with it say nothing about real Zendesk.
+  "comments": {"<request id>": [{"author_id": N, "body": "...", "public": true}, ...]} seeds the comment
+  threads (oldest first) read by GET /api/v2/requests/{id}/comments; "comment_fill": {"<request id>": N}
+  seeds N generated end-user/agent comments. "lose_put_response" (an HTTP status) stores a PUT's comment, then
+  answers that status; "refuse_put" answers that status and stores nothing.
   GET  /_admin/log    -> list of recorded calls since the last reset
+  GET  /_admin/comments -> every stored comment thread
   GET  /_admin/store  -> every stored request
 """
 import time, json, socket, sys, threading
@@ -51,6 +67,9 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
+import re
+COMMENTS_PATH = re.compile(r"^/api/v2/requests/([0-9]+)/comments$")
+REQUEST_PATH = re.compile(r"^/api/v2/requests/([0-9]+)$")
 LOCK = threading.Lock()
 STATE = {}
 
@@ -72,8 +91,16 @@ def reset(cfg):
         if i in refs:
             cf.append({"id": ref_field, "value": refs[i]})
         items.append(_item(1000 + i, f"filler {i}", f"seeded {i}", cf))
+    comments = {}
+    for rid, thread in (cfg.get("comments") or {}).items():
+        for c in thread:
+            _add_comment(comments, int(rid), c.get("author_id", END_USER), c.get("body", ""), c.get("public", True))
+    for rid, n in (cfg.get("comment_fill") or {}).items():
+        for i in range(int(n)):
+            _add_comment(comments, int(rid), END_USER if i % 2 == 0 else AGENT, f"comment {i}", True)
     STATE.clear()
-    STATE.update({"items": items, "log": [], "ref_field": ref_field,
+    STATE.update({"items": items, "log": [], "ref_field": ref_field, "comments": comments, "next_cid": 9000,
+                  "lose_put_response": cfg.get("lose_put_response"), "refuse_put": cfg.get("refuse_put"),
                   "final": cfg.get("final", "absent"),
                   "contradict_at_page": cfg.get("contradict_at_page"),
                   "force_cursor": bool(cfg.get("force_cursor")),
@@ -81,6 +108,22 @@ def reset(cfg):
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
                   "revoked_bearer": cfg.get("revoked_bearer"), "revoked_on": cfg.get("revoked_on", "post")})
+
+
+END_USER, AGENT = 777, 888
+_CLOCK = [1_700_000_000]
+
+
+def _add_comment(comments, rid, author, body, public):
+    """Append one comment to a request's thread (oldest first). Time is synthetic and strictly increasing."""
+    _CLOCK[0] += 60
+    n = sum(len(v) for v in comments.values())
+    cid = 9000 + n
+    ts = datetime.fromtimestamp(_CLOCK[0], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    c = {"id": cid, "type": "Comment", "request_id": rid, "body": body, "html_body": f"<p>{body}</p>",
+         "plain_body": body, "public": public, "author_id": author, "attachments": [], "created_at": ts}
+    comments.setdefault(rid, []).append(c)
+    return c
 
 
 def _store_lost(body):
@@ -121,6 +164,9 @@ class H(BaseHTTPRequestHandler):
         rev = STATE.get("revoked_bearer")
         entry = {"t": time.time(), "method": self.command, "path": u.path, "query": parse_qs(u.query),
                  "accept": self.headers.get("Accept"),
+                 "headers": sorted(k.lower() for k in self.headers.keys()),
+                 "auth_scheme": auth.split(" ", 1)[0] if auth else None,
+                 "token": auth.split(" ", 1)[1] if auth.startswith("Bearer ") else None,
                  "bearer": auth.startswith("Bearer ") and len(auth) > len("Bearer "),
                  "revoked": bool(rev) and auth == f"Bearer {rev}"}
         if body is not None:
@@ -129,6 +175,71 @@ class H(BaseHTTPRequestHandler):
         if entry["revoked"] and (self.command == "POST" or STATE.get("revoked_on") == "all"):
             return u, False   # answered 401 by the caller, exactly as a missing token is
         return u, entry["bearer"]
+
+    def list_comments(self, rid):
+        u, bearer = self.record()
+        if not accept_ok(self.headers.get("Accept")):
+            return self.send(415, {"error": "Unsupported Media Type"})
+        if not bearer:
+            return self.send(401, {"error": "Couldn't authenticate you"})
+        q = parse_qs(u.query)
+        if not any(i["id"] == rid for i in STATE["items"]) and rid not in STATE["comments"]:
+            return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
+        thread = [c for c in STATE["comments"].get(rid, []) if c["public"]]   # an end user sees public only
+        role = q.get("role", [None])[0]
+        if role:
+            thread = [c for c in thread if (c["author_id"] == AGENT) == (role == "agent")]
+        desc = q.get("sort", [""])[0] == "-created_at" or q.get("sort_order", [""])[0] == "desc"
+        if desc:
+            thread = list(reversed(thread))
+        if "page[size]" not in q:
+            page = int(q.get("page", ["1"])[0])
+            chunk = thread[(page - 1) * 100: page * 100]
+            more = page * 100 < len(thread)
+            return self.send(200, {"comments": chunk, "count": len(thread),
+                                   "next_page": f"https://fake.zendesk.test/api/v2/requests/{rid}/comments.json?page={page + 1}" if more else None,
+                                   "previous_page": None})
+        size = int(q.get("page[size]", ["100"])[0])
+        if not 1 <= size <= 100:
+            return self.send(400, {"error": "InvalidPaginationParameter"})
+        start = int(q.get("page[after]", ["c0"])[0][1:]) if "page[after]" in q else 0
+        chunk = thread[start:start + size]
+        end = start + len(chunk)
+        meta = {"has_more": end < len(thread), "before_cursor": f"c{start}" if start else None}
+        if end < len(thread):
+            meta["after_cursor"] = f"c{end}"
+        return self.send(200, {"comments": chunk, "meta": meta, "links": {}})
+
+    def do_PUT(self):
+        u = urlparse(self.path)
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        with LOCK:
+            m = REQUEST_PATH.match(u.path)
+            if not m:
+                return self.send(404, {"error": "InvalidEndpoint"})
+            rid = int(m.group(1))
+            try:
+                body = json.loads(raw or b"{}")
+            except ValueError:
+                body = None
+            _, bearer = self.record(body)
+            if not bearer:
+                return self.send(401, {"error": "Couldn't authenticate you"})
+            if STATE["refuse_put"]:
+                return self.send(int(STATE["refuse_put"]), {"error": "RecordInvalid", "details": "simulated refusal, nothing stored"})
+            item = next((i for i in STATE["items"] if i["id"] == rid), None)
+            r = (body or {}).get("request") if isinstance(body, dict) else None
+            text = ((r or {}).get("comment") or {}).get("body") if isinstance(r, dict) else None
+            if item is None or not text:
+                return self.send(404 if item is None else 422, {"error": "RecordNotFound" if item is None else "RecordInvalid"})
+            _add_comment(STATE["comments"], rid, END_USER, text, True)
+            if r.get("solved") is True:
+                item["status"] = "solved"
+            lose = STATE["lose_put_response"]
+            if lose:
+                return self.send(int(lose), {"error": "simulated lost response"})
+            return self.send(200, {"request": item})
 
     def do_GET(self):
         u = urlparse(self.path)
@@ -139,6 +250,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, STATE["items"])
             if u.path == "/healthz":
                 return self.send(200, {"ok": True})
+            if u.path == "/_admin/comments":
+                return self.send(200, STATE["comments"])
+            m = COMMENTS_PATH.match(u.path)
+            if m:
+                return self.list_comments(int(m.group(1)))
             if u.path != "/api/v2/requests":
                 return self.send(404, {"error": "InvalidEndpoint"})
             u, bearer = self.record()

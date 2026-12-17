@@ -35,6 +35,8 @@ cp -R helm/zendesk-kog "$W/zk" && sed -i 's/CHART_VERSION/0.0.0-e2e/g' "$W/zk/Ch
 install() {
   helm upgrade --install zendesk-kog "$W/zk" -n krateo-system \
     --set restDefinitions.request.enabled=true \
+    --set restDefinitions.conversation.enabled=true \
+    --set restDefinitions.reply.enabled=true \
     --set zendesk.baseUrl="http://fake-zendesk.$NS.svc.cluster.local:8080" \
     --set-string 'restDefinitions.request.subjectPrefix=[e2e] ' "$@"
 }
@@ -60,6 +62,10 @@ wait_rdc() {
 echo "== install, queue.fieldId=31750999999001"
 install --set restDefinitions.request.queue.fieldId=31750999999001 || fail "helm install"
 wait_crd yes || fail "CRD has no queue with fieldId set"
+for crd in zendeskrequestconversations zendeskrequestreplies zendeskrequestconversationconfigurations zendeskrequestreplyconfigurations; do
+  for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
+  K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
+done
 wait_rdc || fail "request controller not rolled out"
 
 # every case but cap, derived from cases.py itself so a new case is never silently skipped
@@ -134,6 +140,7 @@ null_proof upgrade
 
 echo "== null fieldId: fresh install"
 K delete zendeskrequests.zendesk.ogen.krateo.io -A --all --wait=true --timeout=180s || true
+K delete zendeskrequestconversations.zendesk.ogen.krateo.io zendeskrequestreplies.zendesk.ogen.krateo.io -A --all --wait=true --timeout=180s || true
 helm uninstall zendesk-kog -n krateo-system --wait --timeout 3m || fail "helm uninstall"
 for _ in $(seq 1 60); do K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 || break; sleep 4; done
 K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 && fail "CRD still present after uninstall"

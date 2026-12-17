@@ -12,11 +12,19 @@
 #       tokenSecretRef: {name: zendesk-request-token, key: access_token}
 #       requesterGroups: [admins]         # optional: a Role + RoleBinding here for these groups
 #       tokenRotation: true               # optional: External Secrets Operator rotates the token
+#       conversation: true                # optional: also a ZendeskRequestConversationConfiguration (same token Secret)
+#       reply: true                       # optional: also a ZendeskRequestReplyConfiguration (same token Secret)
 #
 # requesterGroups grant exactly what the portal's service desk needs in the namespace:
 # zendeskrequests get/list/watch/create (no update, no delete) and zendeskrequestconfigurations
 # get/list. Leave it empty where the namespace's own RBAC already grants it (a tenant namespace
 # from krateo-selfservice-blueprint >= 0.2.63).
+#
+# conversation / reply (default false): the zendesk-kog kinds that read a request's comments and add
+# one are generated kinds of their own, and each reads the `<Kind>Configuration` of its own kind. These
+# flags render that Configuration next to the organisation's ZendeskRequestConfiguration, naming the SAME
+# token Secret (one end-user token, no new credential), and add the kind's rules to requesterGroups'
+# Role. Set them only where zendesk-kog enables restDefinitions.conversation / restDefinitions.reply.
 organisations: []
 
 # The Zendesk instance and the PUBLIC OAuth client the organisations' tokens were authorized with.

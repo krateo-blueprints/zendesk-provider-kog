@@ -45,6 +45,9 @@ point: without this the suite passed while production refused every lookup. The 
 | `lost-response` | the POST is filed, then answered 500 | **exactly 1 POST**, still 1 after `LOST_HOLD` s (default 120), Ready=False `CreateOutcomeUnknown` |
 | `lost-connection` | the POST is filed, then the connection closes with no response | the same as `lost-response`, reached through a transport error |
 | `queue` | two CRs, one with `spec.queue: openstack-support`, one without (the chart installed with `queue.fieldId=31750999999001`, the id `cases.py` expects) | both Ready; exactly 2 POSTs; the first carries `{id: 31750999999001, value: openstack-support}` in `custom_fields`, the second has no such entry; `status.queue` reads back `openstack-support` for the first and is absent for the second |
+| `conversation` | a thread of 3 public comments and 1 private, request 1000 (chart installed with `restDefinitions.conversation.enabled`) | a `ZendeskRequestConversation` Ready; `status.comments` holds the 3 public comments, oldest first, with roles `requester` / `other` / `requester`; every call a GET with `page[size]=100` and `sort=-created_at`; only the end-user bearer; the CRD plurals are `zendeskrequestconversations` and `zendeskrequestreplies` |
+| `reply` | request 1000 (chart installed with `restDefinitions.reply.enabled`) | a `ZendeskRequestReply` with `solved: true` Ready; **exactly one** PUT whose body is `{"request": {"comment": {"body": ...}, "solved": true}}` and nothing else, the comment text ending in `[krateo-ref: <reference>]`; one comment stored; still one PUT a full resync after Ready; only the end-user bearer; no POST |
+| `reply-lost` | the PUT is stored, then answered 500 | **exactly 1 PUT and 1 comment** after `LOST_HOLD` s; Ready=True (found by its reference) or Ready=False `CreateOutcomeUnknown`; the outcome is printed |
 | `refused` | 422, and nothing stored | not Ready, at least one POST (retrying a true refusal is right), and **no copy of the request stored** |
 | `unauthorized` | 401 (an expired token), and nothing stored | as `refused`; also records which branch a 401 takes |
 | `forbidden` | 403 with no rate-limit headers, and nothing stored | as `refused`; records the AuthorizationDenied branch (oasgen-provider #783) |
@@ -72,6 +75,12 @@ make that safe:
 - **The walk must reach the request's page.** That needs `page[size]` sent on every page
   (oasgen-provider #719). Without it Zendesk answers in offset mode, the walk sees only page one,
   and a request beyond it is not found, so the next pass POSTs again.
+
+The `conversation`, `reply` and `reply-lost` cases use the chart installed with both optional kinds
+enabled (`ci.sh` does). The fake also serves `GET /api/v2/requests/{id}/comments` (public comments only,
+cursor and offset modes, `sort=-created_at`) and `PUT /api/v2/requests/{id}`, and records the PUT body and
+the request headers, so the allowlist and the credential are asserted from what reached the server.
+`test/contract/test_comments_reply.py` runs the same declarations against the fake with no cluster.
 
 `FORCE_CURSOR=1` sets the fake's test-only deviation, cursor mode without `page[size]`. It
 measures the walk on a release that cannot send `page[size]`, and says nothing about real
