@@ -2,7 +2,8 @@ openapi: 3.0.3
 info:
   title: Zendesk Requests API - Request reply (KOG subset)
   version: v1alpha1
-  description: Hand-curated OpenAPI 3.0 subset for ADDING A COMMENT to one Zendesk Request as its
+  description: |-
+    Hand-curated OpenAPI 3.0 subset for ADDING A COMMENT to one Zendesk Request as its
     END USER (PUT /api/v2/requests/{request_id}), called directly by rest-dynamic-controller. The
     bearer token is an end user's OAuth access token (scope requests:write); the Tickets API is
     never called. A reply is a fire-once dispatch: one CR sends one public comment, optionally
@@ -45,10 +46,11 @@ components:
         reference:
           type: string
           pattern: '^[A-Za-z0-9._-]{1,64}$'
-          description: Correlation token, unique per reply (e.g. the CR's metadata.uid). Appended to
-            the comment as "[krateo-ref: <reference>]" and used to find the comment again, so a
-            reply is never sent twice. Changing it sends a NEW reply. Reusing one on the same
-            request means "that reply was already sent".
+          description: |-
+            Correlation token, unique per reply (e.g. the CR's metadata.uid or a UUID). Appended to
+            the comment as a last line "[krateo-ref: <reference>]" and used to find the comment
+            again, so a reply is never sent twice. Changing it sends a NEW reply. Reusing one on
+            the same request means "that reply was already sent".
     ReplyComment:
       type: object
       properties:

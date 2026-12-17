@@ -45,8 +45,8 @@ def render(*sets):
         shutil.rmtree(tmp)
     docs = {}
     for d in yaml.safe_load_all(out):
-        if d and d.get("kind") == "RestDefinition":
-            docs[d["metadata"]["name"]] = d
+        if d and d.get("kind") in ("RestDefinition", "ConfigMap"):
+            docs[d["metadata"]["name"] if d["kind"] == "RestDefinition" else "cm/" + d["metadata"]["name"]] = d
     return docs
 
 
@@ -138,6 +138,29 @@ def dispatch_reply(fake, rd, rid, spec):
 def main():
     docs = render("restDefinitions.conversation.enabled=true", "restDefinitions.reply.enabled=true")
     comments_rd, reply_rd = docs["t-conversation"], docs["t-reply"]
+
+    # ---- the OAS assets parse, and carry what oasgen-provider's generation checks look for ----------
+    # (a document that does not parse reaches the cluster as a RestDefinition that never becomes Ready)
+    oas = {n: yaml.safe_load(docs["cm/t-" + n]["data"][n + ".yaml"]) for n in ("conversation", "reply")}
+    check("oas: both documents parse as YAML and name the instance", all(
+        d["servers"][0]["url"] == "https://krateo.zendesk.com" and "bearerAuth" in d["components"]["securitySchemes"]
+        for d in oas.values()))
+    for rd, name in ((comments_rd, "conversation"), (reply_rd, "reply")):
+        doc = oas[name]
+        verb = rd["spec"]["resource"]["verbsDescription"][0]
+        op = doc["paths"][verb["path"]][verb["method"].lower()]
+        check(f"oas: {name} verb {verb['method']} {verb['path']} is declared with its path parameter",
+              any(p["name"] == "request_id" and p["in"] == "path" and p["required"] for p in op["parameters"]), op)
+    schemas = oas["conversation"]["components"]["schemas"]["RequestComments"]["properties"]
+    check("oas: conversation status fields exist in the response schema",
+          all(f in schemas for f in comments_rd["spec"]["resource"]["additionalStatusFields"]), list(schemas))
+    rs = oas["reply"]["components"]["schemas"]
+    corr = reply_rd["spec"]["resource"]["verbsDescription"][0]["correlation"]
+    check("oas: reply fromSpec is a body property and echoedAt an item property",
+          corr["fromSpec"] in rs["ReplyInput"]["properties"] and corr["echoedAt"].lstrip(".") in rs["ReplyComment"]["properties"])
+    check("oas: reply status fields exist on the comment item",
+          all(f in rs["ReplyComment"]["properties"] for f in reply_rd["spec"]["resource"]["additionalStatusFields"]))
+    check("oas: reply body requires body and reference", set(rs["ReplyInput"]["required"]) == {"body", "reference"})
     fake = Fake()
     try:
         # ---- the comments projection ------------------------------------------------------------

@@ -2,7 +2,8 @@ openapi: 3.0.3
 info:
   title: Zendesk Requests API - Request comments (KOG subset)
   version: v1alpha1
-  description: Hand-curated OpenAPI 3.0 subset for the public comments of one Zendesk Request
+  description: |-
+    Hand-curated OpenAPI 3.0 subset for the public comments of one Zendesk Request
     (the END-USER view of a ticket, GET /api/v2/requests/{request_id}/comments), called directly by
     rest-dynamic-controller. The bearer token is an end user's OAuth access token (scope
     requests:read), so only the comments that user may see - the public ones - are ever returned;
