@@ -140,7 +140,7 @@ null_proof upgrade
 
 echo "== null fieldId: fresh install"
 K delete zendeskrequests.zendesk.ogen.krateo.io -A --all --wait=true --timeout=180s || true
-K delete zendeskrequestconversations.zendesk.ogen.krateo.io zendeskrequestreplies.zendesk.ogen.krateo.io -A --all --wait=true --timeout=180s || true
+K delete zendeskrequestconversations.zendesk.ogen.krateo.io,zendeskrequestreplies.zendesk.ogen.krateo.io -A --all --wait=true --timeout=180s || true
 helm uninstall zendesk-kog -n krateo-system --wait --timeout 3m || fail "helm uninstall"
 for _ in $(seq 1 60); do K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 || break; sleep 4; done
 K get crd zendeskrequests.zendesk.ogen.krateo.io >/dev/null 2>&1 && fail "CRD still present after uninstall"
