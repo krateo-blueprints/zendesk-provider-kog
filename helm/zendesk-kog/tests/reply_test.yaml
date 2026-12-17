@@ -1,0 +1,95 @@
+suite: zendesk-kog reply kind (add a comment as the end user)
+templates:
+  - templates/rd-reply.yaml
+  - templates/configmaps-reply.yaml
+release:
+  name: zendesk-kog
+  namespace: krateo-system
+set:
+  zendesk.baseUrl: https://krateo.zendesk.com
+tests:
+  - it: renders nothing by default, so existing installs render byte-identically
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: enabled, the RestDefinition is a fire-once PUT on the request, correlated through its comments
+    set:
+      restDefinitions.reply.enabled: true
+    template: templates/rd-reply.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-reply}
+      - equal: {path: spec.oasPath, value: configmap://krateo-system/zendesk-kog-reply/reply.yaml}
+      - equal: {path: spec.resource.kind, value: ZendeskRequestReply}
+      - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: dispatch}
+      - equal: {path: "spec.resource.verbsDescription[0].method", value: PUT}
+      - equal: {path: "spec.resource.verbsDescription[0].path", value: "/api/v2/requests/{request_id}"}
+      - equal: {path: spec.resource.additionalStatusFields, value: [id, author_id, created_at]}
+      - equal:
+          path: "spec.resource.verbsDescription[0].correlation.fromSpec"
+          value: reference
+      - equal:
+          path: "spec.resource.verbsDescription[0].correlation.echoedAt"
+          value: .reference
+      - equal:
+          path: "spec.resource.verbsDescription[0].correlation.observe"
+          value:
+            method: GET
+            path: "/api/v2/requests/{request_id}/comments"
+            itemsPath: comments
+            queries:
+              - {name: "page[size]", value: "100"}
+              - {name: sort, value: "-created_at"}
+            pagination:
+              type: continuationToken
+              continuationToken:
+                request: {tokenIn: query, tokenPath: "page[after]"}
+                response: {tokenIn: body, tokenPath: meta.after_cursor, hasMorePath: meta.has_more}
+                maxPages: 5
+            responseTransform:
+              inline: |-
+                . as $c
+                | (((.plain_body // .body // "") | capture("\\[krateo-ref: (?<ref>[A-Za-z0-9._-]{1,64})\\]\\s*$")) // null) as $m
+                | ($c | with_entries(select(.key | IN("id", "author_id", "created_at"))))
+                + (if $m == null then {} else {reference: $m.ref} end)
+
+  - it: the request body is an allowlist, comment body and solved only
+    set:
+      restDefinitions.reply.enabled: true
+    template: templates/rd-reply.yaml
+    asserts:
+      - equal:
+          path: "spec.resource.verbsDescription[0].requestTransform.inline"
+          value: |-
+            {request: (
+              {comment: {body: (.body + "\n\n[krateo-ref: " + .reference + "]")}}
+              + (if .solved == true then {solved: true} else {} end)
+            )}
+
+  - it: the walk cap is a value
+    set:
+      restDefinitions.reply.enabled: true
+      restDefinitions.reply.listMaxPages: 9
+    template: templates/rd-reply.yaml
+    asserts:
+      - equal: {path: "spec.resource.verbsDescription[0].correlation.observe.pagination.continuationToken.maxPages", value: 9}
+
+  - it: refuses to render without the instance URL
+    set:
+      restDefinitions.reply.enabled: true
+      zendesk.baseUrl: ""
+    template: templates/rd-reply.yaml
+    asserts:
+      - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: the OAS declares the PUT with a flat body of body, solved and reference, and the comment list
+    set:
+      restDefinitions.reply.enabled: true
+    template: templates/configmaps-reply.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-reply}
+      - matchRegex: {path: 'data["reply.yaml"]', pattern: "servers:\\n- url: 'https://krateo.zendesk.com'"}
+      - matchRegex: {path: 'data["reply.yaml"]', pattern: "\\n  /api/v2/requests/\\{request_id\\}:\\n    put:\\n"}
+      - matchRegex: {path: 'data["reply.yaml"]', pattern: "\\n  /api/v2/requests/\\{request_id\\}/comments:\\n    get:\\n"}
+      - matchRegex: {path: 'data["reply.yaml"]', pattern: "ReplyInput:\\n      type: object\\n      required:\\n      - body\\n      - reference\\n      properties:\\n        body:"}
+      - notMatchRegex: {path: 'data["reply.yaml"]', pattern: "\\n    (post|patch|delete):"}

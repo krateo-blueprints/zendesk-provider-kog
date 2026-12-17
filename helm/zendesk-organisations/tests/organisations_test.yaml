@@ -233,3 +233,52 @@ tests:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}}
     asserts:
       - failedTemplate: {}
+
+  - it: conversation and reply are off by default (the render is unchanged)
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, requesterGroups: [acme-users]}
+    asserts:
+      - hasDocuments: {count: 3}
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests], verbs: [get, list, watch, create]}
+        documentIndex: 1
+
+  - it: conversation and reply each render their own Configuration, naming the same end-user token Secret
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk, key: token}, conversation: true, reply: true}
+    asserts:
+      - hasDocuments: {count: 3}
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestConfiguration, name: acme, namespace: tenant-acme}
+        documentIndex: 0
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestConversationConfiguration, name: acme, namespace: tenant-acme}
+        documentIndex: 1
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestReplyConfiguration, name: acme, namespace: tenant-acme}
+        documentIndex: 2
+      - equal: {path: spec.authentication.bearer.tokenRef, value: {name: acme-zendesk, namespace: tenant-acme, key: token}}
+        documentIndex: 0
+      - equal: {path: spec.authentication.bearer.tokenRef, value: {name: acme-zendesk, namespace: tenant-acme, key: token}}
+        documentIndex: 1
+      - equal: {path: spec.authentication.bearer.tokenRef, value: {name: acme-zendesk, namespace: tenant-acme, key: token}}
+        documentIndex: 2
+
+  - it: conversation alone adds only its own Configuration and Role rules
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, conversation: true, requesterGroups: [acme-users]}
+    asserts:
+      - hasDocuments: {count: 4}
+      - isKind: {of: ZendeskRequestConversationConfiguration}
+        documentIndex: 1
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests], verbs: [get, list, watch, create]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconversationconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconversations], verbs: [get, list, watch, create]}
+        documentIndex: 2

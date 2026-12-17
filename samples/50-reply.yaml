@@ -1,0 +1,39 @@
+# ZendeskRequestReply: ONE public comment added to a Zendesk request AS the customer's END USER (the same
+# token as ZendeskRequest), optionally marking the request solved. Fire-once: the comment is sent once per
+# reference. Requires the chart values
+#   restDefinitions.reply.enabled=true
+#   zendesk.baseUrl=https://<subdomain>.zendesk.com
+# and a ZendeskRequestReplyConfiguration (zendesk-organisations: organisations[].reply=true).
+#
+# request_id is the Zendesk request id, i.e. the status.id of the ZendeskRequest.
+# Namespace assumed: krateo-system (adjust to your install namespace).
+---
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestReplyConfiguration
+metadata:
+  name: zendesk-end-user
+  namespace: krateo-system
+spec:
+  authentication:
+    bearer:
+      tokenRef:
+        name: zendesk-request-token
+        namespace: krateo-system
+        key: access_token
+---
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestReply
+metadata:
+  name: cluster-unreachable-thanks
+  namespace: krateo-system
+spec:
+  configurationRef:
+    name: zendesk-end-user
+    namespace: krateo-system
+  request_id: 4242
+  body: "Thanks, the cluster is reachable again."
+  # solved: true          # optional: also mark the request solved (only if Zendesk allows this user to)
+  # Correlation token, unique per reply (1-64 of A-Z a-z 0-9 . _ -): a client-generated UUID, or the CR's
+  # own metadata.uid. It is appended to the comment as "[krateo-ref: <reference>]". Changing it sends a
+  # NEW comment; reusing it on the same request means "that reply was already sent".
+  reference: 7b1f6c1e-1d1a-4a43-9d4e-5f1c2f7a9a01

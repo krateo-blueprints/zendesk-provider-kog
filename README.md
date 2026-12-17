@@ -33,7 +33,7 @@ Details in [docs/overview.md](./docs/overview.md) and
 | `helm/zendesk-kog/` | Helm chart: the `ZendeskRequest` `RestDefinition`, its OAS asset (ConfigMap), `values.schema.json`, helm-unittest tests. Renders nothing until `restDefinitions.request.enabled=true`. |
 | `helm/zendesk-kog/assets/request.yaml` | The hand-curated Zendesk Requests OpenAPI subset; `servers[0].url` is `zendesk.baseUrl`. |
 | `helm/zendesk-organisations/` | Helm chart: one `ZendeskRequestConfiguration` per organisation, naming its token Secret (never holding it), optional requester RBAC, and optional token rotation with External Secrets Operator. Install it after zendesk-kog. See [configuration](docs/configuration.md#organisations-the-zendesk-organisations-chart). |
-| `samples/` | A `ZendeskRequestConfiguration` and a `ZendeskRequest`. |
+| `samples/` | A `ZendeskRequestConfiguration` and a `ZendeskRequest`; optionally a `ZendeskRequestConversation` and a `ZendeskRequestReply`. |
 
 ### Removed in this release
 
@@ -106,12 +106,29 @@ The full surface with defaults and invariants is in
   drift is never compared, and deleting the CR never calls Zendesk (the request
   stays). See [docs/api.md](./docs/api.md#zendeskrequest-zendeskogenkrateoiov2).
 
+### Read a request's conversation and reply (optional, off by default)
+
+Two more kinds run as the same end user, with the same bearer token, once enabled with
+`restDefinitions.conversation.enabled` and `restDefinitions.reply.enabled`:
+
+- `ZendeskRequestConversation`: one CR per request (`spec.request_id`), a read-only `get` whose `status`
+  mirrors the request's public comments (id, author id and role, body, created_at), the last
+  `maxComments` (default 50, at most 100) of them.
+- `ZendeskRequestReply`: a fire-once `PUT` that adds one public comment (optionally solving the request),
+  sent once per `spec.reference`. The body is an allowlist: the comment text and `solved`, nothing else.
+
+Each needs its own `<Kind>Configuration` naming the same token Secret
+(`zendesk-organisations`: `organisations[].conversation` / `.reply`). Details, the delivery guarantee and
+what the portal calls: [docs/api.md](./docs/api.md).
+
 ## Examples
 
 - [samples/00-configurations.yaml](./samples/00-configurations.yaml): a
   `ZendeskRequestConfiguration` pointing at an end-user token Secret.
 - [samples/30-request.yaml](./samples/30-request.yaml): a `ZendeskRequest`, held until
   its `krateo_reference` is set.
+- [samples/40-conversation.yaml](./samples/40-conversation.yaml) and
+  [samples/50-reply.yaml](./samples/50-reply.yaml): the optional conversation and reply kinds.
 
 See [docs/examples.md](./docs/examples.md).
 
@@ -135,7 +152,8 @@ The full documentation bundle follows the Krateo Documentation Standard:
 - **Charts.** `helm/zendesk-kog/` and `helm/zendesk-organisations/` carry
   `CHART_VERSION` placeholders. `.github/workflows/charts.yaml` runs
   `helm lint --strict`, a `helm template` with a `global` value, and helm-unittest
-  (`helm/*/tests/`) on every PR and push to `main`.
+  (`helm/*/tests/`) on every PR and push to `main`, then `test/contract/test_comments_reply.py`, an
+  offline contract test of the conversation and reply kinds against the fake Zendesk.
 - **Release.** A bare-semver tag runs `release-oci.yaml`, which calls the shared `release-oci`
   workflow: it stamps the placeholders and pushes both charts to
   `oci://ghcr.io/krateo-blueprints/charts/<chart>`.

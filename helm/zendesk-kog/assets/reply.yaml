@@ -1,0 +1,135 @@
+openapi: 3.0.3
+info:
+  title: Zendesk Requests API - Request reply (KOG subset)
+  version: v1alpha1
+  description: |-
+    Hand-curated OpenAPI 3.0 subset for ADDING A COMMENT to one Zendesk Request as its
+    END USER (PUT /api/v2/requests/{request_id}), called directly by rest-dynamic-controller. The
+    bearer token is an end user's OAuth access token (scope requests:write); the Tickets API is
+    never called. A reply is a fire-once dispatch: one CR sends one public comment, optionally
+    marking the request solved.
+
+    Two shapes are described on purpose. ReplyInput is the flat CR spec; the RestDefinition's
+    requestTransform wraps it into Zendesk's {"request":{"comment":{"body":...},"solved":true}}
+    envelope (an allowlist: nothing else is sent) and appends the correlation reference to the
+    comment body. ReplyComment is the comment AFTER the correlation observe's per-item
+    responseTransform, which reads the reference back out of the comment text (a Zendesk comment
+    has no external id an end user can set).
+servers:
+- url: '{{ .Values.zendesk.baseUrl }}'
+  description: The Zendesk instance.
+security:
+- bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OAuth access token of the customer's Zendesk END USER (support contact), obtained
+        through the authorization-code grant. Never an admin, agent or client_credentials token.
+  schemas:
+    ReplyInput:
+      type: object
+      required:
+      - body
+      - reference
+      properties:
+        body:
+          type: string
+          minLength: 1
+          description: The reply text, sent as one public comment. The reply reference is appended
+            to it on its own last line.
+        solved:
+          type: boolean
+          description: Also mark the request solved. Sent only when true. Zendesk allows it only
+            when the request's can_be_solved_by_me is true.
+        reference:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,64}$'
+          description: |-
+            Correlation token, unique per reply (e.g. the CR's metadata.uid or a UUID). Appended to
+            the comment as a last line "[krateo-ref: <reference>]" and used to find the comment
+            again, so a reply is never sent twice. Changing it sends a NEW reply. Reusing one on
+            the same request means "that reply was already sent".
+    ReplyComment:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Zendesk comment id.
+          readOnly: true
+        author_id:
+          type: integer
+          format: int64
+          readOnly: true
+        created_at:
+          type: string
+          readOnly: true
+        reference:
+          type: string
+          description: The correlation token echoed back from the comment text.
+    CommentPage:
+      type: object
+      description: One page of GET /api/v2/requests/{request_id}/comments in cursor mode (page[size] sent).
+      properties:
+        comments:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReplyComment'
+        meta:
+          type: object
+          properties:
+            has_more:
+              type: boolean
+            after_cursor:
+              type: string
+              nullable: true
+            before_cursor:
+              type: string
+              nullable: true
+paths:
+  /api/v2/requests/{request_id}:
+    put:
+      operationId: updateRequest
+      summary: Add a public comment to one of the token user's Requests (optionally solving it)
+      tags:
+      - request
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        description: Zendesk request (ticket) id, e.g. ZendeskRequest status.id.
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplyInput'
+      responses:
+        '200':
+          description: OK. The body is not read - the comment is observed through the comment list.
+  /api/v2/requests/{request_id}/comments:
+    get:
+      operationId: listRequestComments
+      summary: List the request's public comments (correlation lookup, cursor pagination)
+      tags:
+      - request
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        description: Zendesk request (ticket) id.
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'

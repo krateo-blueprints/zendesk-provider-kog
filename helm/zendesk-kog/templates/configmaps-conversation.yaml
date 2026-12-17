@@ -1,0 +1,16 @@
+{{- /*
+The ConfigMap embedding the conversation kind's hand-curated OAS subset (assets/conversation.yaml), run
+through `tpl` so servers[0].url resolves to zendesk.baseUrl. Renders only when
+restDefinitions.conversation.enabled (off by default).
+*/ -}}
+{{- if .Values.restDefinitions.conversation.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-conversation
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+data:
+  conversation.yaml: |
+{{ tpl (.Files.Get "assets/conversation.yaml") . | indent 4 }}
+{{- end }}

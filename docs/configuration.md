@@ -4,7 +4,7 @@ title: zendesk-provider-kog — configuration
 description: The whole values surface of both charts — the Zendesk target and the ZendeskRequest RestDefinition of zendesk-kog, and the organisations, requester RBAC and External Secrets Operator token rotation of zendesk-organisations.
 resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
 tags: [values, helm, requests, organisations, token-rotation]
-timestamp: 2026-11-16T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Configuration
@@ -22,8 +22,9 @@ matches `values.yaml`. The `zendesk-organisations` chart is covered in
 
 ## RestDefinitions (`restDefinitions.*`)
 
-Which `RestDefinition`s `oasgen-provider` receives. There is one, `request`, mapped to
-`assets/request.yaml`.
+Which `RestDefinition`s `oasgen-provider` receives. `request` (on by default, mapped to
+`assets/request.yaml`) is the only one the chart cannot do without; `conversation` and `reply` are
+optional and off by default (mapped to `assets/conversation.yaml` and `assets/reply.yaml`).
 
 | key | default | effect |
 |---|---|---|
@@ -37,6 +38,24 @@ Which `RestDefinition`s `oasgen-provider` receives. There is one, `request`, map
 | `restDefinitions.request.requestKind.values.bug` | `request_kind_bug` | tag value sent for `spec.kind: Bug` (the default). |
 | `restDefinitions.request.requestKind.values.feature` | `request_kind_feature` | tag value sent for `spec.kind: FeatureRequest`. Rendering fails if either value is empty. |
 | `restDefinitions.request.listMaxPages` | `50` | pages (100 requests each) the correlation walk reads to find a token, in `[1, 1000]` (rest-dynamic-controller's bound; outside it rendering fails). Reaching it is an error, never "not found". |
+
+### Reading and answering a request (`conversation`, `reply`; both off by default)
+
+With both `false`, which is the default, the chart renders exactly what it did before they existed.
+
+| key | default | effect |
+|---|---|---|
+| `restDefinitions.conversation.enabled` | `false` | emit the `ZendeskRequestConversation` `RestDefinition` and its ConfigMap: a read-only kind that mirrors one request's public comments into `status` ([api](./api.md#zendeskrequestconversation-zendeskogenkrateioiov1alpha1)). Needs `zendesk.baseUrl`. |
+| `restDefinitions.conversation.kind` | `ZendeskRequestConversation` | generated Kind. |
+| `restDefinitions.conversation.maxComments` | `50` | the last N public comments kept in status, in `[1, 100]`. A `get` verb reads one Zendesk page (100), so the cap cannot exceed it; `status.truncated` says when comments were dropped. Outside the range rendering fails. |
+| `restDefinitions.reply.enabled` | `false` | emit the `ZendeskRequestReply` `RestDefinition` and its ConfigMap: a fire-once dispatch that adds one public comment as the end user. Needs `zendesk.baseUrl`. |
+| `restDefinitions.reply.kind` | `ZendeskRequestReply` | generated Kind. |
+| `restDefinitions.reply.listMaxPages` | `5` | pages (100 comments each, newest first) the correlation walk reads to find a reply's reference, in `[1, 1000]`. Reaching it is an error, never "not found". |
+
+Each kind is generated on its own, so each needs a `<Kind>Configuration` per organisation
+(`ZendeskRequestConversationConfiguration`, `ZendeskRequestReplyConfiguration`) naming the **same** token
+Secret: one end-user token, no new credential. `zendesk-organisations` renders them
+(`organisations[].conversation` / `.reply`, below).
 
 ## End-user request tokens
 
@@ -62,6 +81,8 @@ typed by a closed `values.schema.json` (unknown keys are rejected).
 | `organisations[].createNamespace` | `false` | render the namespace, kept on uninstall (`helm.sh/resource-policy: keep`). |
 | `organisations[].tokenSecretRef` | — | `{name, key}` (key default `access_token`): the Secret **in that namespace** holding the organisation's end-user token. The chart names it only. |
 | `organisations[].requesterGroups` | `[]` | a `Role` + `RoleBinding` `zendesk-requester-<name>` in the namespace: `zendeskrequests` get/list/watch/create, `zendeskrequestconfigurations` get/list. Leave empty where the namespace's own RBAC grants it (a tenant namespace from krateo-selfservice-blueprint >= 0.2.63). |
+| `organisations[].conversation` | `false` | also render a `ZendeskRequestConversationConfiguration` named like the organisation, with the **same** `tokenRef`, and, with `requesterGroups`, the Role rules `zendeskrequestconversations` get/list/watch/create and `zendeskrequestconversationconfigurations` get/list. Set it only where `zendesk-kog` enables `restDefinitions.conversation`. |
+| `organisations[].reply` | `false` | the same for `ZendeskRequestReplyConfiguration`, `zendeskrequestreplies` and `zendeskrequestreplyconfigurations`. Set it only where `zendesk-kog` enables `restDefinitions.reply`. |
 | `organisations[].tokenRotation` | `false` | rotate this organisation's token with External Secrets Operator ([below](#token-rotation-external-secrets-operator)). |
 | `organisations[].oauthClientId` | — | the identifier of the **public** OAuth client this organisation's token was authorized with; required with `tokenRotation`. One client per customer: a refresh must use the client the token was minted with. No client secret exists or is used. |
 | `resourceGroup` | `zendesk.ogen.krateo.io` | zendesk-kog's `resourceGroup`. |

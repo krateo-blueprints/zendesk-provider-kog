@@ -1,0 +1,85 @@
+{{- if .Values.restDefinitions.reply.enabled }}
+{{- $r := .Values.restDefinitions.reply }}
+{{- $base := toString (.Values.zendesk.baseUrl | default "") }}
+{{- if not (regexMatch "^https?://[^/?#]+$" $base) }}
+{{- fail (printf "restDefinitions.reply.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://krateo.zendesk.com), got %q" $base) }}
+{{- end }}
+{{- $maxPages := int64 ($r.listMaxPages | default 5) }}
+{{- if or (lt $maxPages 1) (gt $maxPages 1000) }}
+{{- fail (printf "restDefinitions.reply.listMaxPages must be in [1, 1000] (rest-dynamic-controller's bound), got %d" $maxPages) }}
+{{- end }}
+apiVersion: ogen.krateo.io/v1alpha1
+kind: RestDefinition
+metadata:
+  name: {{ .Release.Name }}-reply
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+  {{- if .Values.verbose }}
+  annotations:
+    krateo.io/connector-verbose: "true"
+  {{- end }}
+spec:
+  oasPath: configmap://{{ .Release.Namespace }}/{{ .Release.Name }}-reply/reply.yaml
+  resourceGroup: {{ .Values.resourceGroup }}
+  resource:
+    kind: {{ $r.kind }}
+    # Adding a comment is a fire-once action, so the kind is a `dispatch` resource, like ZendeskRequest.
+    #   - Zendesk gives an end user no id to set on a comment, so the correlation token (spec.reference) is
+    #     written INTO the comment as a last line "[krateo-ref: <reference>]" and read back from the comment
+    #     text by the observe's per-item responseTransform.
+    #   - observe = walk the request's comments (newest first, cursor pagination) for that token: found =>
+    #     Ready, nothing fires; every page read and absent => the PUT fires. A walk that stops early (page
+    #     cap, has_more with no cursor) is an ERROR, never absence, so it can never send a duplicate.
+    #   - delete is a no-op that releases the finalizer: Zendesk is never called, the comment stays.
+    additionalStatusFields:
+      - id
+      - author_id
+      - created_at
+    verbsDescription:
+      - action: dispatch
+        method: PUT
+        path: /api/v2/requests/{request_id}
+        # The flat spec -> Zendesk's Update Request envelope. An ALLOWLIST: only the comment body (with
+        # the reference line) and, when true, solved are sent. requester, collaborators, status and every
+        # other property are never sent; the comment is the token user's own public comment.
+        requestTransform:
+          inline: |-
+            {request: (
+              {comment: {body: (.body + "\n\n[krateo-ref: " + .reference + "]")}}
+              + (if .solved == true then {solved: true} else {} end)
+            )}
+        correlation:
+          fromSpec: reference
+          echoedAt: .reference
+          observe:
+            method: GET
+            path: /api/v2/requests/{request_id}/comments
+            itemsPath: comments
+            # Cursor mode only when page[size] is sent (see the request kind); newest first, so a reply
+            # that was just sent is on the first page.
+            queries:
+              - name: "page[size]"
+                value: "100"
+              - name: sort
+                value: "-created_at"
+            pagination:
+              type: continuationToken
+              continuationToken:
+                request:
+                  tokenIn: query
+                  tokenPath: "page[after]"
+                response:
+                  tokenIn: body
+                  tokenPath: meta.after_cursor
+                  hasMorePath: meta.has_more
+                # Reaching the cap is reported as an error, never as "not found".
+                maxPages: {{ $maxPages }}
+            # Each Zendesk comment -> the ReplyComment the OAS declares, with the reference read back out
+            # of the end of the comment text (omitted when the comment carries none).
+            responseTransform:
+              inline: |-
+                . as $c
+                | (((.plain_body // .body // "") | capture("\\[krateo-ref: (?<ref>[A-Za-z0-9._-]{1,64})\\]\\s*$")) // null) as $m
+                | ($c | with_entries(select(.key | IN("id", "author_id", "created_at"))))
+                + (if $m == null then {} else {reference: $m.ref} end)
+{{- end }}

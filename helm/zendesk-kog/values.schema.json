@@ -118,6 +118,56 @@
               "maximum": 1000
             }
           }
+        },
+        "conversation": {
+          "type": "object",
+          "title": "Comments (read a request's conversation)",
+          "description": "Read-only kind: one CR per Zendesk request, whose status mirrors the request's public comments, read as the same end user (Requests API, GET /api/v2/requests/{request_id}/comments). Needs a ZendeskRequestConversationConfiguration per organisation. Off by default.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": false
+            },
+            "kind": {
+              "type": "string",
+              "title": "Kind",
+              "default": "ZendeskRequestConversation"
+            },
+            "maxComments": {
+              "type": "integer",
+              "title": "Comment cap",
+              "description": "The last N public comments kept in status. A get verb reads one Zendesk page (at most 100), so the cap cannot exceed it; status.truncated says when comments were dropped.",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        },
+        "reply": {
+          "type": "object",
+          "title": "Reply (add a comment to a request)",
+          "description": "Fire-once dispatch kind: one CR adds one public comment (optionally solving the request) as the end user (PUT /api/v2/requests/{request_id}), correlated by a reference line written into the comment. Needs a ZendeskRequestReplyConfiguration per organisation. Off by default.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": false
+            },
+            "kind": {
+              "type": "string",
+              "title": "Kind",
+              "default": "ZendeskRequestReply"
+            },
+            "listMaxPages": {
+              "type": "integer",
+              "title": "Comment page cap",
+              "description": "Maximum pages (100 comments each, newest first) walked to find a reply's reference; reaching it is reported as an error, never as absence. rest-dynamic-controller bounds it at 1000.",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 5
+            }
+          }
         }
       }
     },

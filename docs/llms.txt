@@ -12,15 +12,24 @@ docs/log.md: curated history
 docs/ARCHITECTURE.md: the flow diagram + dispatch/correlation and credentials model
 samples/00-configurations.yaml: a ZendeskRequestConfiguration (bearer tokenRef to the end-user token Secret)
 samples/30-request.yaml: a ZendeskRequest, held until krateo_reference is set
+samples/40-conversation.yaml: a ZendeskRequestConversation (a request's public comments in status) and its Configuration
+samples/50-reply.yaml: a ZendeskRequestReply (one public comment, optionally solving) and its Configuration
 # Source (read at the same tag; the docs above are derived from these):
 README.md: the top-level entry point (what/install/configure/examples/docs/develop)
 helm/zendesk-kog/Chart.yaml: chart metadata, krateoSupportedVersion, sources
 helm/zendesk-kog/values.yaml: every value with its rationale in comments
 helm/zendesk-kog/values.schema.json: the typed values schema
 helm/zendesk-kog/templates/rd-request.yaml: the ZendeskRequest RestDefinition (dispatch + requestTransform, correlation observe with cursor pagination + per-item responseTransform)
+helm/zendesk-kog/templates/rd-conversation.yaml: the ZendeskRequestConversation RestDefinition (read-only get, responseTransform projecting the last N public comments); off by default
+helm/zendesk-kog/templates/rd-reply.yaml: the ZendeskRequestReply RestDefinition (PUT dispatch, allowlist requestTransform, reference line correlated through the comment list); off by default
 helm/zendesk-kog/templates/configmaps.yaml: embeds the OAS asset as the ConfigMap the RestDefinition points at
 helm/zendesk-kog/assets/request.yaml: the hand-curated Zendesk Requests (end-user) OpenAPI subset, bearer auth, servers[0].url = zendesk.baseUrl
+helm/zendesk-kog/assets/conversation.yaml: the OAS subset for GET /api/v2/requests/{request_id}/comments
+helm/zendesk-kog/assets/reply.yaml: the OAS subset for PUT /api/v2/requests/{request_id} and the comment list
 helm/zendesk-kog/tests/request_test.yaml: helm-unittest suite for the request kind
+helm/zendesk-kog/tests/conversation_test.yaml, reply_test.yaml: helm-unittest suites for the conversation and reply kinds
+test/contract/test_comments_reply.py: offline contract test (projection, body allowlist, bearer) against the fake Zendesk
+test/e2e/README.md: the kind-cluster end-to-end suite and its fake Zendesk
 helm/zendesk-organisations/Chart.yaml: chart metadata
 helm/zendesk-organisations/values.yaml: organisations, zendesk target and tokenRotation values with rationale
 helm/zendesk-organisations/values.schema.json: the typed values schema (closed)

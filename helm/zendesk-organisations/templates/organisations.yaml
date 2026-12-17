@@ -57,6 +57,32 @@ spec:
         name: {{ $ref.name }}
         namespace: {{ $o.namespace }}
         key: {{ $ref.key | default "access_token" }}
+{{- /*
+  The comments and reply kinds are generated kinds of their own, and a generated controller reads the
+  `<Kind>Configuration` of the kind it serves, so each needs a Configuration of its own. They name the
+  SAME Secret as the organisation's ZendeskRequestConfiguration: one end-user token, no new credential.
+*/ -}}
+{{- range $flag, $kind := dict "conversation" "ZendeskRequestConversationConfiguration" "reply" "ZendeskRequestReplyConfiguration" }}
+{{- if get $o $flag }}
+---
+apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
+kind: {{ $kind }}
+metadata:
+  name: {{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+spec:
+  authentication:
+    bearer:
+      tokenRef:
+        name: {{ $ref.name }}
+        namespace: {{ $o.namespace }}
+        key: {{ $ref.key | default "access_token" }}
+{{- end }}
+{{- end }}
 {{- if $o.tokenRotation }}
 {{- $z := $.Values.zendesk | default dict }}
 {{- $tr := $.Values.tokenRotation | default dict }}
@@ -165,6 +191,23 @@ rules:
   - apiGroups: [{{ $.Values.resourceGroup | quote }}]
     resources: [zendeskrequests]
     verbs: [get, list, watch, create]
+{{- if $o.conversation }}
+  # ZendeskRequestConversation: one CR per request, whose status mirrors its public comments (read as the same end user).
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestconversationconfigurations]
+    verbs: [get, list]
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestconversations]
+    verbs: [get, list, watch, create]
+{{- end }}
+{{- if $o.reply }}
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestreplyconfigurations]
+    verbs: [get, list]
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestreplies]
+    verbs: [get, list, watch, create]
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
