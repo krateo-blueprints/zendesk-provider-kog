@@ -33,6 +33,13 @@ Request comments (the end-user Requests API), also from Zendesk's published refe
     and adds the comment as the token's end user. The fake RECORDS whatever body it gets (it does not
     reject unknown fields, so a test can prove none was sent) and answers 200 with the request.
 
+Show Request (the end-user Requests API), from Zendesk's published reference:
+  - GET /api/v2/requests/{request_id} answers {"request": {...}}. A request the token's user did not
+    file is answered 404 RecordNotFound, exactly as one that does not exist (an end user can tell nothing
+    about another user's tickets). Audits and ticket metrics are agent/admin-only in Zendesk, so the fake
+    serves neither: /api/v2/tickets/... and /api/v2/ticket_audits answer 403, which is what an end
+    user's token gets.
+
 Admin hooks (no auth, test only):
   POST /_admin/reset  {"fill": N, "refs": {"<index>": "<token>"}, "final": "absent|null|present",
                        "contradict_at_page": K|null, "ref_field": ID,
@@ -58,6 +65,9 @@ Admin hooks (no auth, test only):
   threads (oldest first) read by GET /api/v2/requests/{id}/comments; "comment_fill": {"<request id>": N}
   seeds N generated end-user/agent comments. "lose_put_response" (an HTTP status) stores a PUT's comment, then
   answers that status; "refuse_put" answers that status and stores nothing.
+  "foreign": [<request id>, ...] marks requests as filed by ANOTHER user (Show Request answers 404 for the
+  token's user); "overrides": {"<request id>": {"status": ..., "created_at": ..., "updated_at": ...}} sets
+  those fields of a seeded request.
   GET  /_admin/log    -> list of recorded calls since the last reset
   GET  /_admin/comments -> every stored comment thread
   GET  /_admin/store  -> every stored request
@@ -98,10 +108,14 @@ def reset(cfg):
     for rid, n in (cfg.get("comment_fill") or {}).items():
         for i in range(int(n)):
             _add_comment(comments, int(rid), END_USER if i % 2 == 0 else AGENT, f"comment {i}", True)
+    for rid, ov in (cfg.get("overrides") or {}).items():
+        for it in items:
+            if it["id"] == int(rid):
+                it.update(ov)
     STATE.clear()
     STATE.update({"items": items, "log": [], "ref_field": ref_field, "comments": comments, "next_cid": 9000,
                   "lose_put_response": cfg.get("lose_put_response"), "refuse_put": cfg.get("refuse_put"),
-                  "final": cfg.get("final", "absent"),
+                  "final": cfg.get("final", "absent"), "foreign": {int(x) for x in (cfg.get("foreign") or [])},
                   "contradict_at_page": cfg.get("contradict_at_page"),
                   "force_cursor": bool(cfg.get("force_cursor")),
                   "lose_post_response": cfg.get("lose_post_response"),
@@ -210,6 +224,17 @@ class H(BaseHTTPRequestHandler):
             meta["after_cursor"] = f"c{end}"
         return self.send(200, {"comments": chunk, "meta": meta, "links": {}})
 
+    def show_request(self, rid):
+        _, bearer = self.record()
+        if not accept_ok(self.headers.get("Accept")):
+            return self.send(415, {"error": "Unsupported Media Type"})
+        if not bearer:
+            return self.send(401, {"error": "Couldn't authenticate you"})
+        item = next((i for i in STATE["items"] if i["id"] == rid), None)
+        if item is None or rid in STATE["foreign"]:
+            return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
+        return self.send(200, {"request": item})
+
     def do_PUT(self):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
@@ -255,6 +280,12 @@ class H(BaseHTTPRequestHandler):
             m = COMMENTS_PATH.match(u.path)
             if m:
                 return self.list_comments(int(m.group(1)))
+            m = REQUEST_PATH.match(u.path)
+            if m:
+                return self.show_request(int(m.group(1)))
+            if u.path.startswith("/api/v2/tickets") or u.path.startswith("/api/v2/ticket_audits"):
+                self.record()
+                return self.send(403, {"error": "Forbidden", "description": "You do not have access to this page."})
             if u.path != "/api/v2/requests":
                 return self.send(404, {"error": "InvalidEndpoint"})
             u, bearer = self.record()

@@ -71,6 +71,15 @@ restDefinitions:
     # biggest, 100), so the cap cannot exceed it; status.truncated says when comments were dropped.
     maxComments: 50
 
+  # Read-only kind: one CR per Zendesk request, whose status mirrors the request's current status and its
+  # timestamps (created, last update, solved, resolution time), read as the same end user. Off by default.
+  # Zendesk's audit and metrics APIs are not open to end users, so this is what an end user can read. Needs its
+  # own ZendeskRequestHistoryConfiguration per organisation (zendesk-organisations, organisations[].history: true).
+  # See templates/rd-history.yaml.
+  history:
+    enabled: false
+    kind: ZendeskRequestHistory
+
   # Fire-once kind: one CR sends one public comment (and optionally solves the request) as the end user.
   # Off by default. Needs its own ZendeskRequestReplyConfiguration per organisation (zendesk-organisations,
   # organisations[].reply: true). See templates/rd-reply.yaml.

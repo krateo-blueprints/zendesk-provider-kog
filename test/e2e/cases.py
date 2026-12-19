@@ -402,7 +402,8 @@ def kind_cr(plural, name, body, orphan=True):
     meta = {"name": name, "namespace": NS}
     if orphan:
         meta["annotations"] = {"krateo.io/deletion-policy": "orphan"}
-    kind = {"zendeskrequestconversations": "ZendeskRequestConversation", "zendeskrequestreplies": "ZendeskRequestReply"}[plural]
+    kind = {"zendeskrequestconversations": "ZendeskRequestConversation", "zendeskrequestreplies": "ZendeskRequestReply",
+            "zendeskrequesthistories": "ZendeskRequestHistory"}[plural]
     ensure_configuration(kind + "Configuration")
     k("apply", "-f", "-", inp=json.dumps({"apiVersion": f"{GROUP}/v1alpha1", "kind": kind, "metadata": meta,
                                           "spec": {"configurationRef": {"name": "e2e", "namespace": NS}, **body}}))
@@ -435,7 +436,7 @@ def only_end_user_credential(log):
 
 
 def crd_plurals(case_checks):
-    for plural in ("zendeskrequestconversations", "zendeskrequestreplies"):
+    for plural in ("zendeskrequestconversations", "zendeskrequestreplies", "zendeskrequesthistories"):
         r = subprocess.run(["kubectl", "--kubeconfig", KC, "--context", CTX, "get", "crd", f"{plural}.{GROUP}"],
                            capture_output=True, text=True)
         case_checks[f"crd_{plural}"] = r.returncode == 0
@@ -531,9 +532,47 @@ def reply_lost_case(name):
     return res["pass"]
 
 
+def history_case(name):
+    """A ZendeskRequestHistory mirrors a request's status and timestamps into status, read as the end user. Another
+    user's request answers 404: its CR is not Ready and carries nothing (the own-request CR is the positive control)."""
+    k("-n", NS, "delete", f"zendeskrequesthistories.{GROUP}", "--all", "--wait=true", check=False)
+    pii = {"requester_id": 777, "assignee_id": 5, "collaborator_ids": [9], "recipient": "someone@example.com",
+           "subject": "secret subject", "description": "secret body"}
+    admin("POST", "/_admin/reset", {"fill": 3, "foreign": [WIRE_REQUEST + 1], "overrides": {
+        str(WIRE_REQUEST): {"status": "solved", "created_at": "2026-01-01T10:00:00Z", "updated_at": "2026-01-01T12:00:00Z", **pii},
+        str(WIRE_REQUEST + 1): {"status": "open", **pii}}})
+    kind_cr("zendeskrequesthistories", "hist", {"request_id": WIRE_REQUEST})
+    kind_cr("zendeskrequesthistories", "hist-foreign", {"request_id": WIRE_REQUEST + 1})
+    o, c = kind_settle("zendeskrequesthistories", "hist")
+    of, cf = kind_settle("zendeskrequesthistories", "hist-foreign", want_ready=False)
+    log = admin("GET", "/_admin/log")
+    st, stf = o.get("status") or {}, of.get("status") or {}
+    shown = {k2: v for k2, v in st.items() if k2 != "conditions"}
+    shown_f = {k2: v for k2, v in stf.items() if k2 != "conditions"}
+    calls_ = [e for e in log if e["path"].startswith("/api/v2/")]
+    checks = {
+        "ready": (c.get("Ready") or {}).get("status") == "True",
+        "fields": (shown.get("status"), shown.get("created_at"), shown.get("updated_at"), shown.get("solved"),
+                   shown.get("resolution_seconds")) == ("solved", "2026-01-01T10:00:00Z", "2026-01-01T12:00:00Z", True, 7200),
+        "no_personal_data": not any(x in json.dumps(st) for x in ("secret", "someone@", "requester_id", "assignee", "collaborator")),
+        "foreign_not_ready": (cf.get("Ready") or {}).get("status") != "True",
+        "foreign_carries_nothing": not any(k2 in shown_f for k2 in ("status", "created_at", "updated_at", "solved", "resolved_at")),
+        "foreign_got_404": any(e["path"] == f"/api/v2/requests/{WIRE_REQUEST + 1}" for e in log),
+        "only_show_request": bool(calls_) and all(e["method"] == "GET" and e["path"].startswith("/api/v2/requests/") and not e["path"].endswith("/comments") for e in calls_),
+        "end_user_bearer_only": bool(log) and only_end_user_credential(log),
+    }
+    crd_plurals(checks)
+    # The two CRs would keep re-reading their request on every resync; a later case counts every GET the fake
+    # sees (cap: page[size] on each), so remove them. Deleting never calls Zendesk.
+    k("-n", NS, "delete", f"zendeskrequesthistories.{GROUP}", "--all", "--wait=true", check=False)
+    res = {"case": name, "status": shown, "foreign_status": shown_f, "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    return res["pass"]
+
+
 SPECIAL = {"queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
            "revoked-delete": token_case, "forbidden-delete": forbidden_delete,
-           "conversation": conversation_case, "reply": reply_case, "reply-lost": reply_lost_case}
+           "conversation": conversation_case, "history": history_case, "reply": reply_case, "reply-lost": reply_lost_case}
 
 
 if __name__ == "__main__":

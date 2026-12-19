@@ -114,11 +114,14 @@ Two more kinds run as the same end user, with the same bearer token, once enable
 - `ZendeskRequestConversation`: one CR per request (`spec.request_id`), a read-only `get` whose `status`
   mirrors the request's public comments (id, author id and role, body, created_at), the last
   `maxComments` (default 50, at most 100) of them.
+- `ZendeskRequestHistory` (`restDefinitions.history.enabled`): a read-only `get` whose `status` mirrors the
+  request's current status and timestamps and the resolution time. Zendesk's audit and metrics APIs are not
+  open to end users, so there is no change-by-change history ([docs/api.md](./docs/api.md)).
 - `ZendeskRequestReply`: a fire-once `PUT` that adds one public comment (optionally solving the request),
   sent once per `spec.reference`. The body is an allowlist: the comment text and `solved`, nothing else.
 
 Each needs its own `<Kind>Configuration` naming the same token Secret
-(`zendesk-organisations`: `organisations[].conversation` / `.reply`). Details, the delivery guarantee and
+(`zendesk-organisations`: `organisations[].conversation` / `.history` / `.reply`). Details, the delivery guarantee and
 what the portal calls: [docs/api.md](./docs/api.md).
 
 ## Examples

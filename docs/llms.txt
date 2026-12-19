@@ -13,6 +13,7 @@ docs/ARCHITECTURE.md: the flow diagram + dispatch/correlation and credentials mo
 samples/00-configurations.yaml: a ZendeskRequestConfiguration (bearer tokenRef to the end-user token Secret)
 samples/30-request.yaml: a ZendeskRequest, held until krateo_reference is set
 samples/40-conversation.yaml: a ZendeskRequestConversation (a request's public comments in status) and its Configuration
+samples/45-history.yaml: a ZendeskRequestHistory (a request's status and timestamps in status) and its Configuration
 samples/50-reply.yaml: a ZendeskRequestReply (one public comment, optionally solving) and its Configuration
 # Source (read at the same tag; the docs above are derived from these):
 README.md: the top-level entry point (what/install/configure/examples/docs/develop)

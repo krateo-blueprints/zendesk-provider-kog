@@ -24,6 +24,9 @@ The runnable manifests live in `samples/`. Both assume the `krateo-system` names
 - [samples/40-conversation.yaml](../samples/40-conversation.yaml): a
   `ZendeskRequestConversationConfiguration` and a `ZendeskRequestConversation` that mirrors the
   public comments of request `4242` into its status. Needs `restDefinitions.conversation.enabled`.
+- [samples/45-history.yaml](../samples/45-history.yaml): a `ZendeskRequestHistoryConfiguration` and a
+  `ZendeskRequestHistory` that mirrors the status and timestamps of request `4242`. Needs
+  `restDefinitions.history.enabled`.
 - [samples/50-reply.yaml](../samples/50-reply.yaml): a `ZendeskRequestReplyConfiguration` and a
   `ZendeskRequestReply` that adds one public comment to request `4242`. Needs
   `restDefinitions.reply.enabled`.

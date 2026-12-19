@@ -39,21 +39,23 @@ optional and off by default (mapped to `assets/conversation.yaml` and `assets/re
 | `restDefinitions.request.requestKind.values.feature` | `request_kind_feature` | tag value sent for `spec.kind: FeatureRequest`. Rendering fails if either value is empty. |
 | `restDefinitions.request.listMaxPages` | `50` | pages (100 requests each) the correlation walk reads to find a token, in `[1, 1000]` (rest-dynamic-controller's bound; outside it rendering fails). Reaching it is an error, never "not found". |
 
-### Reading and answering a request (`conversation`, `reply`; both off by default)
+### Reading and answering a request (`conversation`, `history`, `reply`; all off by default)
 
-With both `false`, which is the default, the chart renders exactly what it did before they existed.
+With all `false`, which is the default, the chart renders exactly what it did before they existed.
 
 | key | default | effect |
 |---|---|---|
 | `restDefinitions.conversation.enabled` | `false` | emit the `ZendeskRequestConversation` `RestDefinition` and its ConfigMap: a read-only kind that mirrors one request's public comments into `status` ([api](./api.md#zendeskrequestconversation-zendeskogenkrateioiov1alpha1)). Needs `zendesk.baseUrl`. |
 | `restDefinitions.conversation.kind` | `ZendeskRequestConversation` | generated Kind. |
 | `restDefinitions.conversation.maxComments` | `50` | the last N public comments kept in status, in `[1, 100]`. A `get` verb reads one Zendesk page (100), so the cap cannot exceed it; `status.truncated` says when comments were dropped. Outside the range rendering fails. |
+| `restDefinitions.history.enabled` | `false` | emit the `ZendeskRequestHistory` `RestDefinition` and its ConfigMap: a read-only kind that mirrors one request's status and timestamps (created, last update, solved, resolution time) into `status` ([api](./api.md#zendeskrequesthistory-zendeskogenkrateioiov1alpha1)). Needs `zendesk.baseUrl`. |
+| `restDefinitions.history.kind` | `ZendeskRequestHistory` | generated Kind. |
 | `restDefinitions.reply.enabled` | `false` | emit the `ZendeskRequestReply` `RestDefinition` and its ConfigMap: a fire-once dispatch that adds one public comment as the end user. Needs `zendesk.baseUrl`. |
 | `restDefinitions.reply.kind` | `ZendeskRequestReply` | generated Kind. |
 | `restDefinitions.reply.listMaxPages` | `5` | pages (100 comments each, newest first) the correlation walk reads to find a reply's reference, in `[1, 1000]`. Reaching it is an error, never "not found". |
 
 Each kind is generated on its own, so each needs a `<Kind>Configuration` per organisation
-(`ZendeskRequestConversationConfiguration`, `ZendeskRequestReplyConfiguration`) naming the **same** token
+(`ZendeskRequestConversationConfiguration`, `ZendeskRequestHistoryConfiguration`, `ZendeskRequestReplyConfiguration`) naming the **same** token
 Secret: one end-user token, no new credential. `zendesk-organisations` renders them
 (`organisations[].conversation` / `.reply`, below).
 
@@ -83,6 +85,7 @@ typed by a closed `values.schema.json` (unknown keys are rejected).
 | `organisations[].requesterGroups` | `[]` | a `Role` + `RoleBinding` `zendesk-requester-<name>` in the namespace: `zendeskrequests` get/list/watch/create, `zendeskrequestconfigurations` get/list. Leave empty where the namespace's own RBAC grants it (a tenant namespace from krateo-selfservice-blueprint >= 0.2.63). |
 | `organisations[].conversation` | `false` | also render a `ZendeskRequestConversationConfiguration` named like the organisation, with the **same** `tokenRef`, and, with `requesterGroups`, the Role rules `zendeskrequestconversations` get/list/watch/create and `zendeskrequestconversationconfigurations` get/list. Set it only where `zendesk-kog` enables `restDefinitions.conversation`. |
 | `organisations[].reply` | `false` | the same for `ZendeskRequestReplyConfiguration`, `zendeskrequestreplies` and `zendeskrequestreplyconfigurations`. Set it only where `zendesk-kog` enables `restDefinitions.reply`. |
+| `organisations[].history` | `false` | the same for `ZendeskRequestHistoryConfiguration`, `zendeskrequesthistories` and `zendeskrequesthistoryconfigurations`. Set it only where `zendesk-kog` enables `restDefinitions.history`. |
 | `organisations[].tokenRotation` | `false` | rotate this organisation's token with External Secrets Operator ([below](#token-rotation-external-secrets-operator)). |
 | `organisations[].oauthClientId` | — | the identifier of the **public** OAuth client this organisation's token was authorized with; required with `tokenRotation`. One client per customer: a refresh must use the client the token was minted with. No client secret exists or is used. |
 | `resourceGroup` | `zendesk.ogen.krateo.io` | zendesk-kog's `resourceGroup`. |
