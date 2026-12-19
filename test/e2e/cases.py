@@ -562,6 +562,9 @@ def history_case(name):
         "end_user_bearer_only": bool(log) and only_end_user_credential(log),
     }
     crd_plurals(checks)
+    # The two CRs would keep re-reading their request on every resync; a later case counts every GET the fake
+    # sees (cap: page[size] on each), so remove them. Deleting never calls Zendesk.
+    k("-n", NS, "delete", f"zendeskrequesthistories.{GROUP}", "--all", "--wait=true", check=False)
     res = {"case": name, "status": shown, "foreign_status": shown_f, "checks": checks, "pass": all(checks.values())}
     print(json.dumps(res))
     return res["pass"]
