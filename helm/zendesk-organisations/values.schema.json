@@ -58,6 +58,10 @@
             "type": "boolean",
             "description": "Also render a ZendeskRequestConversationConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestConversation kind (zendesk-kog restDefinitions.conversation.enabled) can read its requests' conversations. Adds the kind's Role rules to requesterGroups. Default false."
           },
+          "history": {
+            "type": "boolean",
+            "description": "Also render a ZendeskRequestHistoryConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestHistory kind (zendesk-kog restDefinitions.history.enabled) can read its requests' status and timestamps. Adds the kind's Role rules to requesterGroups. Default false."
+          },
           "reply": {
             "type": "boolean",
             "description": "Also render a ZendeskRequestReplyConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestReply kind (zendesk-kog restDefinitions.reply.enabled) can add comments. Adds the kind's Role rules to requesterGroups. Default false."

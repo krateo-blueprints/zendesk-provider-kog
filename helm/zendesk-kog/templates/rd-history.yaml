@@ -1,0 +1,59 @@
+{{- if .Values.restDefinitions.history.enabled }}
+{{- $c := .Values.restDefinitions.history }}
+{{- $base := toString (.Values.zendesk.baseUrl | default "") }}
+{{- if not (regexMatch "^https?://[^/?#]+$" $base) }}
+{{- fail (printf "restDefinitions.history.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://krateo.zendesk.com), got %q" $base) }}
+{{- end }}
+apiVersion: ogen.krateo.io/v1alpha1
+kind: RestDefinition
+metadata:
+  name: {{ .Release.Name }}-history
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+  {{- if .Values.verbose }}
+  annotations:
+    krateo.io/connector-verbose: "true"
+  {{- end }}
+spec:
+  oasPath: configmap://{{ .Release.Namespace }}/{{ .Release.Name }}-history/history.yaml
+  resourceGroup: {{ .Values.resourceGroup }}
+  resource:
+    kind: {{ $c.kind }}
+    # A read-only kind: one CR per request (spec.request_id, the path parameter), whose status mirrors the
+    # request's current status and timestamps. There is no create, update or delete verb, so the controller
+    # only observes: it re-reads the request on every resync and never calls Zendesk with a write. Deleting
+    # the CR never calls Zendesk. Editing spec.request_id is refused (SpecChangeNoUpdateVerb).
+    # Only Show Request is called: the Ticket Audits and Ticket Metrics APIs are not open to end users.
+    additionalStatusFields:
+      - status
+      - custom_status_id
+      - created_at
+      - updated_at
+      - due_at
+      - solved
+      - resolved_at
+      - resolution_seconds
+    verbsDescription:
+      - action: get
+        method: GET
+        path: /api/v2/requests/{request_id}
+        # Zendesk's {"request": {...}} -> the RequestHistory the OAS declares: an allowlist of the status
+        # and the timestamps, so no person, subject, description or custom field can reach status. The
+        # resolution time is derived (Zendesk gives an end user no solved timestamp); a timestamp that
+        # does not parse yields null, never an error.
+        responseTransform:
+          inline: |-
+            (.request // {}) as $r
+            | ($r.status // "") as $s
+            | ($s == "solved" or $s == "closed") as $done
+            | {
+                status: $s,
+                custom_status_id: $r.custom_status_id,
+                created_at: $r.created_at,
+                updated_at: $r.updated_at,
+                due_at: $r.due_at,
+                solved: $done,
+                resolved_at: (if $done then $r.updated_at else null end),
+                resolution_seconds: (if $done then (try (($r.updated_at | fromdateiso8601) - ($r.created_at | fromdateiso8601)) catch null) else null end)
+              }
+{{- end }}

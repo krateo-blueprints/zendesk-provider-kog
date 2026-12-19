@@ -235,6 +235,54 @@ as "`findby` only (CEL-enforced)", and `correlation.observe` is the only other p
 (dispatch section). A `findby` returns the one item that matches, not a projected list, so it cannot carry a
 comment list either. Hence one page of 100, the cap applied in jq, `truncated` as the honest signal.
 
+### `ZendeskRequestHistory` (`zendesk.ogen.krateo.io/v1alpha1`)
+
+`restDefinitions.history.enabled`. One CR per Zendesk request; its status mirrors the request's current
+status and timestamps, read as the same end user. Read-only: one `get` verb, nothing is written to Zendesk.
+
+```yaml
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestHistory
+metadata: {name: cluster-unreachable-history, namespace: tenant-acme}
+spec:
+  configurationRef: {name: acme, namespace: tenant-acme}   # a ZendeskRequestHistoryConfiguration
+  request_id: 4242
+status:
+  status: solved
+  custom_status_id: null
+  created_at: "2026-12-17T09:40:00Z"
+  updated_at: "2026-12-17T14:10:00Z"
+  due_at: null
+  solved: true
+  resolved_at: "2026-12-17T14:10:00Z"
+  resolution_seconds: 16200
+```
+
+RestDefinition: `GET /api/v2/requests/{request_id}` (Show Request) and a `responseTransform` that keeps an
+allowlist of the status and the timestamps and derives the last three fields. No requester, assignee,
+collaborator, subject, description, custom field, attachment or HTML reaches status. A request the token's
+user did not file is answered 404, exactly as one that does not exist: the CR is never Ready and carries
+nothing.
+
+What an end-user token can read, from Zendesk's published reference:
+
+- Show Request and List Comments are "Allowed For: End Users"
+  (<https://developer.zendesk.com/api-reference/ticketing/tickets/ticket-requests/>). A request has `status`
+  (`new`, `open`, `pending`, `hold`, `solved`, `closed`), `custom_status_id`, `created_at`, `updated_at` ("When
+  this record last got updated") and `due_at` (tasks only). It has **no** solved timestamp and no first-reply
+  timestamp.
+- Ticket Audits, the only API that records each status change, is not open to end users: the
+  reference's one "Allowed For" line on that page reads "Admins"
+  (<https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_audits/>). Ticket Metrics, which holds
+  the reply and resolution times, is "Allowed For: Agents"
+  (<https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_metrics/>). Neither is reachable with an
+  end-user token, so **there is no status-change history** (when the status changed, and to what) to read.
+- `resolved_at` is therefore `updated_at` when the status is `solved` or `closed`, and `resolution_seconds` the
+  distance from `created_at`. A later change to a solved request (a comment, the automatic close) moves
+  `resolved_at`; it is the last update at a solved status, not Zendesk's solved time.
+- The time to the first agent reply is not in this kind: it is not on the request. It is the `created_at`
+  of the first comment whose `author_role` is `other` in a `ZendeskRequestConversation` of the same request.
+
 ### `ZendeskRequestReply` (`zendesk.ogen.krateo.io/v1alpha1`)
 
 `restDefinitions.reply.enabled`. One CR sends one public comment, optionally marking the request solved.
@@ -335,11 +383,12 @@ end user's bearer token:
 
 The Tickets API is never called.
 
-The two optional kinds add (each in its own OAS asset, same bearer scheme):
+The optional kinds add (each in its own OAS asset, same bearer scheme):
 
 | operation | method | used by |
 |---|---|---|
 | `listRequestComments` | GET `/api/v2/requests/{request_id}/comments` | the conversation kind's `get`; the reply kind's correlation observe |
+| `showRequestHistory` | GET `/api/v2/requests/{request_id}` | the history kind's `get` |
 | `updateRequest` | PUT `/api/v2/requests/{request_id}` | the reply kind's dispatch |
 
 What was relied on, from Zendesk's published Requests reference

@@ -58,11 +58,11 @@ spec:
         namespace: {{ $o.namespace }}
         key: {{ $ref.key | default "access_token" }}
 {{- /*
-  The comments and reply kinds are generated kinds of their own, and a generated controller reads the
+  The comments, reply and history kinds are generated kinds of their own, and a generated controller reads the
   `<Kind>Configuration` of the kind it serves, so each needs a Configuration of its own. They name the
   SAME Secret as the organisation's ZendeskRequestConfiguration: one end-user token, no new credential.
 */ -}}
-{{- range $flag, $kind := dict "conversation" "ZendeskRequestConversationConfiguration" "reply" "ZendeskRequestReplyConfiguration" }}
+{{- range $flag, $kind := dict "conversation" "ZendeskRequestConversationConfiguration" "reply" "ZendeskRequestReplyConfiguration" "history" "ZendeskRequestHistoryConfiguration" }}
 {{- if get $o $flag }}
 ---
 apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
@@ -198,6 +198,15 @@ rules:
     verbs: [get, list]
   - apiGroups: [{{ $.Values.resourceGroup | quote }}]
     resources: [zendeskrequestconversations]
+    verbs: [get, list, watch, create]
+{{- end }}
+{{- if $o.history }}
+  # ZendeskRequestHistory: one CR per request, whose status mirrors its status and timestamps (read as the same end user).
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequesthistoryconfigurations]
+    verbs: [get, list]
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequesthistories]
     verbs: [get, list, watch, create]
 {{- end }}
 {{- if $o.reply }}

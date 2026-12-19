@@ -1,0 +1,87 @@
+openapi: 3.0.3
+info:
+  title: Zendesk Requests API - Request status and timing (KOG subset)
+  version: v1alpha1
+  description: |-
+    Hand-curated OpenAPI 3.0 subset for the status and timing of ONE Zendesk Request
+    (the END-USER view of a ticket, GET /api/v2/requests/{request_id}), called directly by
+    rest-dynamic-controller. The bearer token is an end user's OAuth access token (scope
+    requests:read): a request that user did not file is answered 404, and the Tickets, Ticket Audits
+    and Ticket Metrics APIs (agent or admin only) are never called. This resource is read-only: there
+    is no create, update or delete, so a ZendeskRequestHistory CR names a request and mirrors its
+    status and timing into status.
+
+    RequestHistory is the response AFTER the get verb's responseTransform, which keeps only a
+    request's status and timestamps and derives the resolution time. It is not Zendesk's own shape:
+    no requester, assignee, collaborator, subject, description, custom field or attachment is kept.
+servers:
+- url: '{{ .Values.zendesk.baseUrl }}'
+  description: The Zendesk instance.
+security:
+- bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OAuth access token of the customer's Zendesk END USER (support contact), obtained
+        through the authorization-code grant. Never an admin, agent or client_credentials token.
+  schemas:
+    RequestHistory:
+      type: object
+      properties:
+        status:
+          type: string
+          description: Current status of the request, as Zendesk reports it to an end user (new, open,
+            pending, hold, solved or closed).
+        custom_status_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: Id of the request's custom ticket status, when the account uses them.
+        created_at:
+          type: string
+          description: When the request was filed.
+        updated_at:
+          type: string
+          description: When the request last changed (any change, including a new comment).
+        due_at:
+          type: string
+          nullable: true
+          description: When a task is due; null for any other type of request.
+        solved:
+          type: boolean
+          description: True when status is solved or closed.
+        resolved_at:
+          type: string
+          nullable: true
+          description: updated_at when the request is solved or closed, else null. Zendesk exposes
+            no solved timestamp to an end user, so this is the last update at a solved status, and
+            a later change to a solved request moves it.
+        resolution_seconds:
+          type: integer
+          format: int64
+          nullable: true
+          description: Seconds from created_at to resolved_at, else null.
+paths:
+  /api/v2/requests/{request_id}:
+    get:
+      operationId: showRequestHistory
+      summary: Show the status and timestamps of one of the token user's Requests
+      tags:
+      - request
+      parameters:
+      - name: request_id
+        in: path
+        required: true
+        description: Zendesk request (ticket) id, e.g. ZendeskRequest status.id.
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestHistory'

@@ -1,0 +1,72 @@
+suite: zendesk-kog history kind (read a request's status and timing)
+templates:
+  - templates/rd-history.yaml
+  - templates/configmaps-history.yaml
+  - templates/rd-conversation.yaml
+release:
+  name: zendesk-kog
+  namespace: krateo-system
+set:
+  zendesk.baseUrl: https://krateo.zendesk.com
+tests:
+  - it: renders nothing by default, so existing installs render byte-identically
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: enabled, the RestDefinition is a read-only get on the request
+    set:
+      restDefinitions.history.enabled: true
+    template: templates/rd-history.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-history}
+      - equal: {path: spec.oasPath, value: configmap://krateo-system/zendesk-kog-history/history.yaml}
+      - equal: {path: spec.resource.kind, value: ZendeskRequestHistory}
+      - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: get}
+      - equal: {path: "spec.resource.verbsDescription[0].method", value: GET}
+      - equal: {path: "spec.resource.verbsDescription[0].path", value: "/api/v2/requests/{request_id}"}
+      - equal:
+          path: spec.resource.additionalStatusFields
+          value: [status, custom_status_id, created_at, updated_at, due_at, solved, resolved_at, resolution_seconds]
+
+  - it: has no write verb of any kind
+    set:
+      restDefinitions.history.enabled: true
+    template: templates/rd-history.yaml
+    asserts:
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].action", pattern: "create|update|delete|dispatch|findby"}
+      - notExists: {path: "spec.resource.verbsDescription[1]"}
+
+  - it: the projection is an allowlist of status and timestamps, with no person or text field
+    set:
+      restDefinitions.history.enabled: true
+    template: templates/rd-history.yaml
+    asserts:
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: 'status: \$s,\n\s+custom_status_id: .*\n\s+created_at: .*\n\s+updated_at: .*\n\s+due_at: .*\n\s+solved: \$done,\n\s+resolved_at: .*\n\s+resolution_seconds: .*\n'}
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: 'requester|assignee|collaborator|email|subject|description|custom_fields|attachment|html|comment|\.\*|\bto_entries\b|\bdel\('}
+
+  - it: control, the same pattern DOES match the conversation kind's projection (the negative above is not vacuous)
+    set:
+      restDefinitions.conversation.enabled: true
+    template: templates/rd-conversation.yaml
+    asserts:
+      - matchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: 'requester|comment'}
+
+  - it: refuses to render without the instance URL
+    set:
+      restDefinitions.history.enabled: true
+      zendesk.baseUrl: ""
+    template: templates/rd-history.yaml
+    asserts:
+      - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: the OAS ConfigMap points at the instance and declares the read, with no write
+    set:
+      restDefinitions.history.enabled: true
+    template: templates/configmaps-history.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-history}
+      - matchRegex: {path: 'data["history.yaml"]', pattern: "servers:\\n- url: 'https://krateo.zendesk.com'"}
+      - matchRegex: {path: 'data["history.yaml"]', pattern: "\\n  /api/v2/requests/\\{request_id\\}:\\n    get:\\n"}
+      - notMatchRegex: {path: 'data["history.yaml"]', pattern: "\\n    (post|put|patch|delete):"}
+      - notMatchRegex: {path: 'data["history.yaml"]', pattern: "svc.cluster.local|plugin|/audits|/metrics|/api/v2/tickets"}

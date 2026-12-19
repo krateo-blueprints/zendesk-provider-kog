@@ -11,6 +11,16 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2026-12-19 — read a request's status and timing, as the end user
+
+Optional kind `ZendeskRequestHistory` (`restDefinitions.history`, off by default, byte-identical renders while
+off): a read-only `get` on `GET /api/v2/requests/{request_id}` that mirrors the status, `created_at`,
+`updated_at`, `due_at` and a derived resolution time. Zendesk gives an end user no status-change history
+(Ticket Audits is admin-only, Ticket Metrics agent-only), so there is none; `resolved_at` is the last update at
+a solved status. An earlier draft read the audits with an agent credential; it is not carried over, because the
+service uses one end-user token. Tests: helm-unittest for both charts, `test/contract/test_history.py`, and the
+`history` case of the end-to-end suite. Not run against a real Zendesk.
+
 ## 2026-12-17 — read a request's conversation and reply to it, as the end user
 
 Two optional kinds, off by default so every existing render is byte-identical: `ZendeskRequestConversation`

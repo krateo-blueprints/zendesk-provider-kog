@@ -282,3 +282,42 @@ tests:
             - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconversationconfigurations], verbs: [get, list]}
             - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconversations], verbs: [get, list, watch, create]}
         documentIndex: 2
+
+  - it: history is off by default, so a render without it is byte-identical (no Configuration, no Role rule)
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, conversation: true, reply: true, requesterGroups: [acme-users]}
+    asserts:
+      - hasDocuments: {count: 5}
+      - notMatchRegex: {path: kind, pattern: History}
+        documentIndex: 1
+      - notContains:
+          path: rules
+          content: {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequesthistories], verbs: [get, list, watch, create]}
+        documentIndex: 3
+
+  - it: history renders its own Configuration, naming the same end-user token Secret
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk, key: token}, history: true}
+    asserts:
+      - hasDocuments: {count: 2}
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestHistoryConfiguration, name: acme, namespace: tenant-acme}
+        documentIndex: 1
+      - equal: {path: spec.authentication.bearer.tokenRef, value: {name: acme-zendesk, namespace: tenant-acme, key: token}}
+        documentIndex: 1
+
+  - it: history adds only its own Role rules, and no verb that writes beyond creating the read CR
+    set:
+      organisations:
+        - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, history: true, requesterGroups: [acme-users]}
+    asserts:
+      - hasDocuments: {count: 4}
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests], verbs: [get, list, watch, create]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequesthistoryconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequesthistories], verbs: [get, list, watch, create]}
+        documentIndex: 2

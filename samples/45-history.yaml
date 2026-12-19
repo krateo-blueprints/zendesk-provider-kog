@@ -1,0 +1,33 @@
+# ZendeskRequestHistory: the status and timestamps of ONE Zendesk request, read as the customer's END USER
+# (the same token as ZendeskRequest). Read-only: the controller only reads.
+# Requires the chart values
+#   restDefinitions.history.enabled=true
+#   zendesk.baseUrl=https://<subdomain>.zendesk.com
+# and a ZendeskRequestHistoryConfiguration (zendesk-organisations: organisations[].history=true).
+#
+# request_id is the Zendesk request id, i.e. the status.id of the ZendeskRequest.
+# Namespace assumed: krateo-system (adjust to your install namespace).
+---
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestHistoryConfiguration
+metadata:
+  name: zendesk-end-user
+  namespace: krateo-system
+spec:
+  authentication:
+    bearer:
+      tokenRef:
+        name: zendesk-request-token
+        namespace: krateo-system
+        key: access_token
+---
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestHistory
+metadata:
+  name: cluster-unreachable
+  namespace: krateo-system
+spec:
+  configurationRef:
+    name: zendesk-end-user
+    namespace: krateo-system
+  request_id: 4242
