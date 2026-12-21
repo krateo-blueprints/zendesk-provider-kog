@@ -11,6 +11,13 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2026-12-21 — the chart declares the oasgen-provider it needs
+
+`krateo.io/requires-oasgen-provider: ">= 0.82.0"`. Until now only the documentation named versions, so nothing that
+installs or tests the chart could read which oasgen-provider generates its kinds. 0.82.0 is the first release where a
+create refused for an expired token is retried rather than held (see [api.md](api.md)). Annotations only: the rendered
+objects don't change.
+
 ## 2026-12-19 — read a request's status and timing, as the end user
 
 Optional kind `ZendeskRequestHistory` (`restDefinitions.history`, off by default, byte-identical renders while

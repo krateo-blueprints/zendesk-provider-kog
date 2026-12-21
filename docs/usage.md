@@ -15,9 +15,8 @@ timestamp: 2026-12-17T00:00:00Z
   `helm/zendesk-kog/Chart.yaml`), including
   [`oasgen-provider`](https://github.com/krateo-platformops/oasgen-provider) and
   [`rest-dynamic-controller`](https://github.com/krateo-platformops/oasgen-provider/tree/main/go/rest-dynamic-controller)
-  at the release that ships both `queries` on `correlation.observe` and `requestTransform`
-  applied on dispatch: TODO(version). Correlation pagination and the per-item
-  `responseTransform` (0.73.0) are needed too.
+  at 0.82.0 or later. The chart declares it (`krateo.io/requires-oasgen-provider` in
+  `helm/zendesk-kog/Chart.yaml`), with the reason.
 - A Zendesk instance with:
   - a **"Krateo reference"** custom ticket field (Text, visible and editable to end users);
   - a **"Request kind"** tagger custom field with one tag value for bugs and one for
