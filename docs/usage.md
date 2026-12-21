@@ -15,7 +15,7 @@ timestamp: 2026-12-17T00:00:00Z
   `helm/zendesk-kog/Chart.yaml`), including
   [`oasgen-provider`](https://github.com/krateo-platformops/oasgen-provider) and
   [`rest-dynamic-controller`](https://github.com/krateo-platformops/oasgen-provider/tree/main/go/rest-dynamic-controller)
-  at 0.82.0 or later. The chart declares it (`krateo.io/requires-oasgen-provider` in
+  at 1.17.0 or later. The chart declares it (`krateo.io/requires-oasgen-provider` in
   `helm/zendesk-kog/Chart.yaml`), with the reason.
 - A Zendesk instance with:
   - a **"Krateo reference"** custom ticket field (Text, visible and editable to end users);
