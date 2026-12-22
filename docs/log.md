@@ -11,6 +11,15 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2026-12-21 — the chart declares the oasgen-provider it needs
+
+`krateo.io/requires-oasgen-provider: ">= 1.17.0"`. Until now only the documentation named versions, so nothing that
+installs or tests the chart could read which oasgen-provider generates its kinds. The end-to-end
+suite now reads the version from the chart instead of naming its own (it ran 0.98.0), so what is declared is what is
+tested. The features the kinds use are older (the newest, `queries` on `correlation.observe`, is first in 0.78.0), but
+1.6.0, 1.9.0 and 1.12.0 changed how calls are sent and retried. The measurements on 0.80.0 and 0.82.0 in
+[api.md](api.md) are of `ZendeskRequest` alone. Annotations only: the rendered objects don't change.
+
 ## 2026-12-19 — read a request's status and timing, as the end user
 
 Optional kind `ZendeskRequestHistory` (`restDefinitions.history`, off by default, byte-identical renders while

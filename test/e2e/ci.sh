@@ -6,12 +6,14 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 NS=zk-e2e
-OAS_VERSION=0.98.0
+# The version under test is the minimum the chart declares: a floor nobody has run is not a floor.
+OAS_VERSION=$(sed -nE 's/^ *krateo\.io\/requires-oasgen-provider: *">= ([0-9]+\.[0-9]+\.[0-9]+)" *$/\1/p' helm/zendesk-kog/Chart.yaml)
 OCI=oci://ghcr.io/krateo-platformops/charts
 export KC="${KUBECONFIG:-$HOME/.kube/config}"
 export CTX="$(kubectl config current-context)"
 export NS
 fail() { echo "::error::$*"; exit 1; }
+[ -n "$OAS_VERSION" ] || fail "helm/zendesk-kog/Chart.yaml declares no krateo.io/requires-oasgen-provider (>= X.Y.Z)"
 K() { kubectl "$@"; }
 
 W=$(mktemp -d)

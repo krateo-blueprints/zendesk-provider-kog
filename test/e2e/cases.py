@@ -467,6 +467,8 @@ def conversation_case(name):
         "end_user_bearer_only": bool(log) and only_end_user_credential(log),
     }
     crd_plurals(checks)
+    # Its controller re-reads the comments on every resync; the history case that follows asserts that nothing reads them. Deleting never calls Zendesk.
+    k("-n", NS, "delete", f"zendeskrequestconversations.{GROUP}", "--all", "--wait=true", check=False)
     res = {"case": name, "status": st, "comment_gets": len(cl), "checks": checks, "pass": all(checks.values())}
     print(json.dumps(res))
     return res["pass"]
@@ -535,7 +537,8 @@ def reply_lost_case(name):
 def history_case(name):
     """A ZendeskRequestHistory mirrors a request's status and timestamps into status, read as the end user. Another
     user's request answers 404: its CR is not Ready and carries nothing (the own-request CR is the positive control)."""
-    k("-n", NS, "delete", f"zendeskrequesthistories.{GROUP}", "--all", "--wait=true", check=False)
+    for plural in ("zendeskrequesthistories", "zendeskrequestconversations"):
+        k("-n", NS, "delete", f"{plural}.{GROUP}", "--all", "--wait=true", check=False)
     pii = {"requester_id": 777, "assignee_id": 5, "collaborator_ids": [9], "recipient": "someone@example.com",
            "subject": "secret subject", "description": "secret body"}
     admin("POST", "/_admin/reset", {"fill": 3, "foreign": [WIRE_REQUEST + 1], "overrides": {
@@ -565,7 +568,8 @@ def history_case(name):
     # The two CRs would keep re-reading their request on every resync; a later case counts every GET the fake
     # sees (cap: page[size] on each), so remove them. Deleting never calls Zendesk.
     k("-n", NS, "delete", f"zendeskrequesthistories.{GROUP}", "--all", "--wait=true", check=False)
-    res = {"case": name, "status": shown, "foreign_status": shown_f, "checks": checks, "pass": all(checks.values())}
+    res = {"case": name, "status": shown, "foreign_status": shown_f, "calls": sorted({f"{e['method']} {e['path']}" for e in calls_}),
+           "checks": checks, "pass": all(checks.values())}
     print(json.dumps(res))
     return res["pass"]
 
