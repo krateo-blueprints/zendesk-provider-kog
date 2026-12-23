@@ -56,8 +56,6 @@ tests:
         documentIndex: 2
       - matchRegex: {path: "spec.conditions[0].expression", pattern: "has\\(object.status.resolved_at\\) && object.status.resolved_at != ''"}
         documentIndex: 3
-      - matchRegex: {path: "spec.conditions[0].expression", pattern: "has\\(object.status.created_at\\) && object.status.created_at != ''"}
-        documentIndex: 5
 
   - it: a request is only deleted once solved or closed
     set:

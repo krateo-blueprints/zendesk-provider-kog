@@ -72,8 +72,7 @@
             "description": "This organisation's own period for copies of its support requests; overrides retention.afterClosed.",
             "properties": {
               "afterClosed": {
-                "type": "string",
-                "pattern": "^([1-9][0-9]*h|0)$"
+                "type": "string"
               }
             }
           }
@@ -128,8 +127,7 @@
       "properties": {
         "afterClosed": {
           "type": "string",
-          "pattern": "^([1-9][0-9]*h|0)$",
-          "description": "Whole hours after the request is solved or closed, for example 8760h. \"0\" keeps copies for ever."
+          "description": "Whole hours after the request is solved or closed, for example 8760h. \"0\" keeps copies for ever. The form is checked by the template, which refuses a wrong one without repeating it."
         },
         "schedule": {
           "type": "string",
