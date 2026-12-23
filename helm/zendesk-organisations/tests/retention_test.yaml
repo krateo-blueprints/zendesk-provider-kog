@@ -127,5 +127,4 @@ tests:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
         - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "30days"}}
     asserts:
-      - failedTemplate: {errorPattern: "^.*organisation number 2: retention.afterClosed must be a whole number of hours"}
-      - failedTemplate: {errorPattern: "^((?!30days).)*$"}
+      - failedTemplate: {errorMessage: "organisation number 2: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies"}
