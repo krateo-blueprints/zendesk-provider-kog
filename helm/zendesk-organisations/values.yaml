@@ -54,3 +54,19 @@ resourceGroup: zendesk.ogen.krateo.io
 
 # The served version of the generated ZendeskRequestConfiguration kind.
 configurationVersion: v1alpha1
+
+# How long the platform keeps its COPIES of support requests (the ZendeskRequest objects, and the conversation,
+# reply and history objects of organisations that use them). The ticket at Zendesk is never touched: a deleted
+# copy only disappears from the platform, and Zendesk keeps its own copy by its own rules.
+#   afterClosed: whole hours counted from the moment the request is solved or closed (the clock starts again if it
+#     is reopened). "0" keeps copies for ever. A request that is never closed is never deleted.
+#   Per organisation: organisations[].retention.afterClosed.
+# Needs Kyverno with the policies.kyverno.io NamespacedDeletingPolicy kind (the cleanup controller). Without it set
+# afterClosed to "0", or the install stops at the missing kind. When a time is missing or unreadable nothing is deleted.
+retention:
+  afterClosed: 8760h              # 12 months
+  schedule: "17 3 * * *"          # daily, in the cleanup controller's time zone (UTC by default)
+  resourceVersion: v1alpha1       # the served version of the generated copy kinds
+  cleanupController:              # who gets the list and delete rights (Kyverno's defaults)
+    serviceAccount: kyverno-cleanup-controller
+    namespace: kyverno

@@ -271,3 +271,13 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "queue.fieldId"
+
+  - it: has no delete verb, so deleting a ZendeskRequest never reaches Zendesk (the retention clean-up relies on it)
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://krateo.zendesk.com
+    asserts:
+      - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: dispatch}
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].method", pattern: "DELETE|PUT|PATCH"}
