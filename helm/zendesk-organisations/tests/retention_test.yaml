@@ -56,8 +56,6 @@ tests:
         documentIndex: 2
       - matchRegex: {path: "spec.conditions[0].expression", pattern: "has\\(object.status.resolved_at\\) && object.status.resolved_at != ''"}
         documentIndex: 3
-      - matchRegex: {path: "spec.conditions[0].expression", pattern: "size\\(object.status.comments\\) > 0 && has\\("}
-        documentIndex: 4
       - matchRegex: {path: "spec.conditions[0].expression", pattern: "has\\(object.status.created_at\\) && object.status.created_at != ''"}
         documentIndex: 5
 
@@ -69,16 +67,16 @@ tests:
       - matchRegex: {path: "spec.conditions[0].expression", pattern: "\\(object.status.status == 'solved' \\|\\| object.status.status == 'closed'\\)"}
         documentIndex: 2
 
-  - it: the optional kinds add their policies and their rights
+  - it: history adds its policy and its rights; conversation and reply add none
     set:
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
     asserts:
-      - hasDocuments: {count: 6}
+      - hasDocuments: {count: 4}
       - equal:
           path: rules
           value:
-            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests, zendeskrequesthistories, zendeskrequestconversations, zendeskrequestreplies], verbs: [list, delete]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests, zendeskrequesthistories], verbs: [list, delete]}
         documentIndex: 0
 
   - it: an organisation's own period beats the default
@@ -92,7 +90,7 @@ tests:
       - matchRegex: {path: "spec.conditions[0].expression", pattern: "duration\\('4380h'\\)"}
         documentIndex: 2
 
-  - it: "0" keeps copies for ever, for everybody
+  - it: a period of zero keeps copies for ever, for everybody
     set:
       retention: {afterClosed: "0"}
       organisations:
@@ -100,7 +98,7 @@ tests:
     asserts:
       - hasDocuments: {count: 0}
 
-  - it: "0" for one organisation keeps only that organisation's copies
+  - it: a period of zero for one organisation keeps only that organisation's copies
     set:
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "0"}}
@@ -124,3 +122,12 @@ tests:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "30d"}}
     asserts:
       - failedTemplate: {errorPattern: "whole number of hours"}
+
+  - it: an invalid period is refused without repeating the value, and names the organisation by its number
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+        - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "30days"}}
+    asserts:
+      - failedTemplate: {errorPattern: "^.*organisation number 2: retention.afterClosed must be a whole number of hours"}
+      - failedTemplate: {errorPattern: "^((?!30days).)*$"}

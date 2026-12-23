@@ -136,7 +136,7 @@ leaves the Secret and its tokens in place.
 
 ### Retention of the platform's copies of requests
 
-A `ZendeskRequest` (and, where an organisation uses them, its conversation, reply and history objects) is a copy kept on the platform. `zendesk-organisations` deletes these copies a set time after the request is **solved or closed**; the time starts again if the request is reopened.
+A `ZendeskRequest` (and, where an organisation uses it, its history object) is a copy kept on the platform. `zendesk-organisations` deletes these copies a set time after the request is **solved or closed**; the time starts again if the request is reopened.
 
 | Setting | Meaning |
 |---|---|
@@ -149,7 +149,8 @@ How it works: per organisation, in its namespace, one Kyverno `NamespacedDeletin
 
 - **The ticket at Zendesk is not touched.** The kinds have no delete verb: deleting a `ZendeskRequest` only releases its finalizer and never calls Zendesk, and a test keeps it so. Zendesk keeps its own copy by its own rules, set in Zendesk.
 - **Nothing is deleted when a time is missing or unreadable.** Each condition first checks that the status and the time exist, and an expression that cannot be evaluated makes Kyverno skip the object.
-- **A request that is never closed stays.** A conversation copy is counted from its newest comment and a reply copy from the comment's creation, since neither carries the request's status.
+- **A request that is never closed stays.**
+- **Conversation and reply copies are not covered yet.** They carry no request status and nothing links them to the request object, so a clock of their own would delete the thread of a request that is still open. They stay until they can follow their request (an owner reference set by whoever creates them, or a lookup of the request).
 - Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`, or the install stops at the missing kind.
 
 ## Group and logging
