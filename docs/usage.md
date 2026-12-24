@@ -126,8 +126,11 @@ with a line `[krateo-ref: <reference>]`.
 ## Day-two operations
 
 - **Watch requests.** `kubectl get zendeskrequests -A` lists them; `status.html_url` is
-  the request's end-user page in Zendesk. Set `verbose: true` in values to add
-  `krateo.io/connector-verbose` to the `RestDefinition` for per-request logging.
+  the request's end-user page in Zendesk. For per-request logging
+  of one request, annotate that custom resource, not the chart:
+  `kubectl annotate zendeskrequest <name> krateo.io/connector-verbose=true`, and remove it with
+  `krateo.io/connector-verbose-` when done. The annotation is read from the custom resource the
+  controller reconciles; a `verbose` value on the `RestDefinition` was never read (the chart no longer has it).
 - **Spec edits.** Only `krateo_reference` matters after filing. Editing other fields
   changes nothing in Zendesk; changing `krateo_reference` files a new request.
 - **Delete.** Deleting a `ZendeskRequest` never calls Zendesk; the request stays there.

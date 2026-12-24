@@ -193,12 +193,6 @@
       "title": "Resource group",
       "description": "Kubernetes API group the generated CRDs register under (the request kind at <group>/v2, its Configuration kind at <group>/v1alpha1).",
       "default": "zendesk.ogen.krateo.io"
-    },
-    "verbose": {
-      "type": "boolean",
-      "title": "Verbose connectors",
-      "description": "Sets the krateo.io/connector-verbose annotation on the RestDefinition.",
-      "default": false
     }
   }
 }

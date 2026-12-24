@@ -49,10 +49,6 @@ metadata:
   name: {{ .Release.Name }}-request
   labels:
     {{- include "zendesk-kog.labels" . | nindent 4 }}
-  {{- if .Values.verbose }}
-  annotations:
-    krateo.io/connector-verbose: "true"
-  {{- end }}
 spec:
   oasPath: configmap://{{ .Release.Namespace }}/{{ .Release.Name }}-request/request.yaml
   resourceGroup: {{ .Values.resourceGroup }}

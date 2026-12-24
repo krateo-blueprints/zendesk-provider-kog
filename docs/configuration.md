@@ -158,7 +158,6 @@ How it works: per organisation, in its namespace, one Kyverno `NamespacedDeletin
 | key | default | effect |
 |---|---|---|
 | `resourceGroup` | `zendesk.ogen.krateo.io` | Kubernetes API group the generated CRDs register under: `ZendeskRequest` at `<group>/v2` (oasgen-provider takes the version from the OAS `info.version`), `ZendeskRequestConfiguration` at `<group>/v1alpha1`. |
-| `verbose` | `false` | add `krateo.io/connector-verbose: "true"` to the `RestDefinition`. |
 
 ## Invariants
 
