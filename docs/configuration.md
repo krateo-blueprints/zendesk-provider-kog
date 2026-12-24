@@ -136,7 +136,7 @@ leaves the Secret and its tokens in place.
 
 ### Retention of the platform's copies of requests
 
-A `ZendeskRequest` (and, where an organisation uses it, its history object) is a copy kept on the platform. `zendesk-organisations` deletes these copies a set time after the request is **solved or closed**; the time starts again if the request is reopened.
+A `ZendeskRequest` (and, where an organisation uses it, its history object) is a copy kept on the platform. `zendesk-organisations` deletes these copies a set time after the request is **solved or closed**. The time is counted from the **last change** (`updated_at`) of a solved or closed request, not from the closing itself: a later change moves it, so a copy is deleted later rather than earlier. It starts again if the request is reopened.
 
 | Setting | Meaning |
 |---|---|

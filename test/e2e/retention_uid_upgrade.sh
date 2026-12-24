@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# The retention Role, RoleBinding and policies must be UPDATED IN PLACE by a helm upgrade, never deleted and created again:
-# Kyverno's cleanup controller drops a policy for good after ten quick failures (a refused delete), and only a policy change
-# or a restart of the controller brings it back (kyverno v1.19.2, pkg/controllers/deleting/controller.go and pkg/utils/controller/run.go),
-# so a gap in the right, however short, can end retention silently. This compares the object uids over an upgrade.
+# The retention Role, RoleBinding and policies are updated in place by helm upgrade; don't delete and create them again. Kyverno
+# 1.19.2 may stop sweeping after a failed sweep; watch status.lastExecutionTime (older than three runs of the schedule means the
+# policy has stopped) and restart the cleanup controller. This compares the object uids over an upgrade.
 # Needs: a cluster with Kyverno (the policies.kyverno.io CRDs), kubectl, helm; run on a disposable machine, not on a laptop.
 #   usage: retention_uid_upgrade.sh <path to helm/zendesk-organisations> <namespace of the organisation> <cleanup controller service account> [kyverno namespace]
 set -euo pipefail

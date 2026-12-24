@@ -58,19 +58,15 @@ configurationVersion: v1alpha1
 # How long the platform keeps its COPIES of support requests (the ZendeskRequest objects, and the history
 # objects of organisations that use them; conversation and reply copies are not covered yet). The ticket at Zendesk is never touched: a deleted
 # copy only disappears from the platform, and Zendesk keeps its own copy by its own rules.
-#   afterClosed: whole hours counted from the moment the request is solved or closed (the clock starts again if it
-#     is reopened). "0" keeps copies for ever. A request that is never closed is never deleted.
+#   afterClosed: whole hours counted from the LAST CHANGE (updated_at) of a request that is solved or closed, not from the
+#     closing itself: a later change moves the clock, so a copy is deleted later rather than earlier (the clock also starts again
+#     if it is reopened). "0" keeps copies for ever. A request that is never closed is never deleted.
 #   Per organisation: organisations[].retention.afterClosed.
 # Needs Kyverno with the policies.kyverno.io NamespacedDeletingPolicy kind (the cleanup controller). Without it set
 # afterClosed to "0", or the install stops at the missing kind. When a time is missing or unreadable nothing is deleted.
-# Operating notes for the retention below (measured on kind with Kyverno 1.19.2):
-#  - The Role, RoleBinding and policies are updated in place by helm upgrade (test/e2e/retention_uid_upgrade.sh checks the uids).
-#    Do not delete and create them again: a refused delete makes the cleanup controller give up on the policy after ten quick
-#    tries (about 5 s), and it then never runs again until the controller restarts or the policy's SPEC changes (an annotation
-#    is not enough).
-#  - Where the right is missing altogether, the controller only logs "failed to list resources" and resumes by itself.
-#  - Watch status.lastExecutionTime of every policy: older than three runs of its schedule means the policy has stopped.
-#    Remedy: restart the cleanup controller; look for "Failed to process request" in its log.
+# Operating notes: Kyverno 1.19.2 may stop sweeping after a failed sweep. Watch status.lastExecutionTime of every policy: older than
+# three runs of its schedule means the policy has stopped; restart the cleanup controller. The objects are updated in place by helm
+# upgrade (test/e2e/retention_uid_upgrade.sh checks it); don't delete and create them again.
 retention:
   afterClosed: 8760h              # 12 months
   schedule: "17 3 * * *"          # daily, in the cleanup controller's time zone (UTC by default)
