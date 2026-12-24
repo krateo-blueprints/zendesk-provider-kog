@@ -65,6 +65,16 @@
           "reply": {
             "type": "boolean",
             "description": "Also render a ZendeskRequestReplyConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestReply kind (zendesk-kog restDefinitions.reply.enabled) can add comments. Adds the kind's Role rules to requesterGroups. Default false."
+          },
+          "retention": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "This organisation's own period for copies of its support requests; overrides retention.afterClosed.",
+            "properties": {
+              "afterClosed": {
+                "type": "string"
+              }
+            }
           }
         }
       }
@@ -109,6 +119,36 @@
     "configurationVersion": {
       "type": "string",
       "description": "The served ZendeskRequestConfiguration version."
+    },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How long the platform keeps its copies of support requests; see values.yaml.",
+      "properties": {
+        "afterClosed": {
+          "type": "string",
+          "description": "Whole hours after the last change (updated_at) of a request that is solved or closed, not after the closing itself, for example 8760h. \"0\" keeps copies for ever. The form is checked by the template, which refuses a wrong one without repeating it."
+        },
+        "schedule": {
+          "type": "string",
+          "description": "Five-field cron expression of the clean-up."
+        },
+        "resourceVersion": {
+          "type": "string"
+        },
+        "cleanupController": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "serviceAccount": {
+              "type": "string"
+            },
+            "namespace": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   }
 }

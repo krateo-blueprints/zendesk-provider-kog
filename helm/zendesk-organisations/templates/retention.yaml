@@ -1,0 +1,108 @@
+{{- /*
+  How long the platform keeps its COPIES of an organisation's support requests. Per organisation, in its namespace:
+  one Kyverno NamespacedDeletingPolicy per copy kind, run by Kyverno's cleanup controller on a schedule,
+  and the Role that gives that controller exactly list and delete on those kinds, in that namespace only.
+
+  What a deletion does: it removes the Kubernetes object only. The kinds' RestDefinitions have no delete verb
+  (a deleted ZendeskRequest releases its finalizer and never calls Zendesk), so the ticket at Zendesk is untouched.
+
+  When a time cannot be read, nothing is deleted: every condition first checks that the field exists, and an
+  expression that fails to evaluate (an unparseable time) makes Kyverno skip the object.
+
+  Conversation and reply copies are NOT covered: they carry no request status and nothing links them to the
+  request object, so a clock of their own would delete the thread of a request that is still open. They need
+  an owner reference from the request (set by whoever creates them) or a lookup; until then they stay.
+
+  "0" keeps copies for ever (nothing is rendered). The default is the top-level retention.afterClosed;
+  an organisation can set its own in organisations[].retention.afterClosed.
+*/ -}}
+{{- $r := .Values.retention | default dict }}
+{{- $hours := "^([1-9][0-9]*h|0)$" }}
+{{- $defaultPeriod := toString ($r.afterClosed | default "8760h") }}
+{{- if not (regexMatch $hours $defaultPeriod) }}
+{{- fail "retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" }}
+{{- end }}
+{{- $schedule := toString ($r.schedule | default "17 3 * * *") }}
+{{- if not (regexMatch "^[0-9*/,-]+( [0-9*/,-]+){4}$" $schedule) }}
+{{- fail "retention.schedule must be a five-field cron expression" }}
+{{- end }}
+{{- $ctl := $r.cleanupController | default dict }}
+{{- $ctlSa := $ctl.serviceAccount | default "kyverno-cleanup-controller" }}
+{{- $ctlNs := $ctl.namespace | default "kyverno" }}
+{{- $ver := $r.resourceVersion | default "v1alpha1" }}
+{{- $group := .Values.resourceGroup }}
+{{- $n := 0 }}
+{{- range $o := .Values.organisations }}
+{{- $n = add1 $n }}
+{{- $ro := $o.retention | default dict }}
+{{- $period := toString ($ro.afterClosed | default $defaultPeriod) }}
+{{- if not (regexMatch $hours $period) }}
+{{- fail (printf "organisation number %d: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
+{{- end }}
+{{- if ne $period "0" }}
+{{- /* kind => [plural, expression]. Each condition reads only the object itself. */ -}}
+{{- $kinds := list }}
+{{- $kinds = append $kinds (dict "key" "request" "plural" "zendeskrequests" "when" "has(object.status) && has(object.status.status) && has(object.status.updated_at) && object.status.updated_at != '' && (object.status.status == 'solved' || object.status.status == 'closed') && time.now() - timestamp(object.status.updated_at) > duration('%s')") }}
+{{- if $o.history }}
+{{- $kinds = append $kinds (dict "key" "history" "plural" "zendeskrequesthistories" "when" "has(object.status) && has(object.status.status) && has(object.status.resolved_at) && object.status.resolved_at != '' && (object.status.status == 'solved' || object.status.status == 'closed') && time.now() - timestamp(object.status.resolved_at) > duration('%s')") }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zendesk-retention-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+rules:
+  # Exactly list and delete, on the copy kinds this organisation keeps, in this namespace.
+  - apiGroups: [{{ $group | quote }}]
+    resources: [{{ range $j, $k := $kinds }}{{ if $j }}, {{ end }}{{ $k.plural }}{{ end }}]
+    verbs: [list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zendesk-retention-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: zendesk-retention-{{ $o.name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $ctlSa }}
+    namespace: {{ $ctlNs }}
+{{- range $k := $kinds }}
+---
+apiVersion: policies.kyverno.io/v1beta1
+kind: NamespacedDeletingPolicy
+metadata:
+  name: zendesk-retention-{{ $o.name }}-{{ $k.key }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+  annotations:
+    krateo.io/retention-period: {{ $period | quote }}
+spec:
+  schedule: {{ $schedule | quote }}
+  deletionPropagationPolicy: Background
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [{{ $group | quote }}]
+        apiVersions: [{{ $ver | quote }}]
+        resources: [{{ $k.plural }}]
+  conditions:
+    - name: older-than-retention
+      expression: {{ printf $k.when $period | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
