@@ -81,8 +81,7 @@ Everything is `helm/zendesk-kog/values.yaml`, typed by
   fields and form on krateo.zendesk.com.
 - `restDefinitions.request.subjectPrefix`, `listMaxPages`: subject prefix and the
   correlation walk's page cap.
-- `resourceGroup`, `verbose`: the generated API group and the connector-verbose
-  annotation.
+- `resourceGroup`: the generated API group.
 
 The full surface with defaults and invariants is in
 [docs/configuration.md](./docs/configuration.md).

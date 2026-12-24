@@ -95,5 +95,3 @@ restDefinitions:
 # info.version); its Configuration kind at <group>/v1alpha1.
 resourceGroup: zendesk.ogen.krateo.io
 
-# verbose logging on the generated connector (annotation krateo.io/connector-verbose)
-verbose: false

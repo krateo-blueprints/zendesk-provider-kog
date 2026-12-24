@@ -10,10 +10,6 @@ metadata:
   name: {{ .Release.Name }}-history
   labels:
     {{- include "zendesk-kog.labels" . | nindent 4 }}
-  {{- if .Values.verbose }}
-  annotations:
-    krateo.io/connector-verbose: "true"
-  {{- end }}
 spec:
   oasPath: configmap://{{ .Release.Namespace }}/{{ .Release.Name }}-history/history.yaml
   resourceGroup: {{ .Values.resourceGroup }}
