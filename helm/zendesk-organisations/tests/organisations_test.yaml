@@ -321,3 +321,77 @@ tests:
             - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequesthistoryconfigurations], verbs: [get, list]}
             - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequesthistories], verbs: [get, list, watch, create]}
         documentIndex: 2
+
+  - it: list true renders the Configuration, the read-only rule and ONE list object with the organisation number in its spec
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [people], listReaderGroups: [admins], list: true, organizationId: 7001, displayName: Example Org}
+    asserts:
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestListConfiguration, name: krateo, namespace: zendesk-krateo}
+        documentIndex: 1
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestList, name: all-requests, namespace: zendesk-krateo}
+        documentIndex: 2
+      - equal: {path: spec.organization_id, value: 7001}
+        documentSelector: {path: kind, value: ZendeskRequestList}
+      - equal: {path: 'metadata.annotations["zendesk.krateo.io/organization"]', value: Example Org}
+        documentSelector: {path: kind, value: ZendeskRequestList}
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests], verbs: [get, list, watch, create]}
+        documentIndex: 5
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestlistconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestlists], verbs: [get, list, watch]}
+        documentIndex: 3
+      - equal:
+          path: subjects
+          value:
+            - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: admins}
+        documentIndex: 4
+      - equal: {path: metadata.name, value: zendesk-list-reader-krateo}
+        documentIndex: 3
+      - isKind: {of: Role}
+        documentIndex: 3
+      - isKind: {of: RoleBinding}
+        documentIndex: 4
+      - isKind: {of: Role}
+        documentIndex: 5
+
+  - it: the requester groups alone never get a rule on the list kind
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [people], listReaderGroups: [admins], list: true, organizationId: 7001}
+    asserts:
+      - notContains:
+          path: rules
+          content: {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestlists], verbs: [get, list, watch]}
+        documentIndex: 5
+      - isKind: {of: Role}
+        documentIndex: 5
+      - equal: {path: metadata.name, value: zendesk-requester-krateo}
+        documentIndex: 5
+
+  - it: an empty group name in listReaderGroups is refused by the schema
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, listReaderGroups: [""], list: true, organizationId: 7001}
+    asserts:
+      - failedTemplate: {}
+
+  - it: list true without listReaderGroups fails, naming the entry
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [people], list: true, organizationId: 7001}
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[0\\].listReaderGroups is required"}
+
+  - it: list true without the organisation number fails, naming the entry
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, listReaderGroups: [admins], list: true}
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[0\\].organizationId is required"}

@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Offline contract test for the ZendeskRequestList kind and for every jq program of the chart. Fake values only.
+
+No cluster. It renders the chart with every kind enabled, takes the programs exactly as the RestDefinitions
+carry them and runs them with jq. What it proves is the DECLARATION: the address, the read-only verb, the
+allowlist, the order, the cut, the organisation guard, and that no program of the chart uses a builtin the
+controller's jq sandbox refuses (a clock, input, the environment): a program that does is red here, not
+first on a cluster. What it cannot prove is rest-dynamic-controller itself (test/e2e does). jq is the C jq;
+the controller runs gojq.
+
+Usage: python3 -I test/contract/test_list.py     (needs helm, jq, PyYAML)
+"""
+import json, os, re, subprocess, sys
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_comments_reply as base
+
+check = base.check
+# Builtins whose answer depends on the clock, the process, the input stream or the environment. The controller's
+# jq sandbox refuses them ("non-deterministic"), and a status written from one would change on every pass.
+FORBIDDEN = re.compile(r"(?<![A-Za-z0-9_$.])(now|input|inputs|debug|stderr|input_filename|input_line_number|localtime|strflocaltime|env|halt|halt_error)(?![A-Za-z0-9_])|\$ENV|\$__prog_args|\$__loc__")
+
+
+def run_jq(program, value):
+    r = subprocess.run(["jq", "-c", program], input=json.dumps(value), capture_output=True, text=True)
+    return r.returncode, r.stdout, r.stderr
+
+
+def programs(doc):
+    out = []
+    def walk(o, where):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in ("responseTransform", "requestTransform") and isinstance(v, dict) and v.get("inline"):
+                    out.append((where + "." + k, v["inline"]))
+                else:
+                    walk(v, where + "." + k)
+        elif isinstance(o, list):
+            for i, v in enumerate(o):
+                walk(v, f"{where}[{i}]")
+    walk(doc["spec"]["resource"], doc["metadata"]["name"])
+    return out
+
+
+def req(i, status="solved", org=7001, updated=None, **extra):
+    return {"id": 1000 + i, "subject": f"s{i}", "description": "secret body", "status": status, "priority": "normal",
+            "created_at": "2026-11-01T00:00:00Z", "updated_at": updated or f"2026-12-{(i % 27) + 1:02d}T10:00:00Z",
+            "organization_id": org, "requester_id": 5, "collaborator_ids": [9], "recipient": "someone@example.com",
+            "via": {"channel": "email"}, "ticket_form_id": 31750463383196, **extra}
+
+
+def main():
+    docs = base.render("restDefinitions.list.enabled=true", "restDefinitions.history.enabled=true",
+                       "restDefinitions.conversation.enabled=true", "restDefinitions.reply.enabled=true")
+    rd = docs["t-list"]
+    verbs = rd["spec"]["resource"]["verbsDescription"]
+    check("declaration: exactly one verb, a get, on the address that names the organisation",
+          [(v["action"], v["method"], v["path"]) for v in verbs] == [("get", "GET", "/api/v2/organizations/{organization_id}/requests")], verbs)
+    oas = yaml.safe_load(docs["cm/t-list"]["data"]["list.yaml"])
+    check("oas: the path parameter is declared, and the path has no other verb",
+          any(p["name"] == "organization_id" and p["in"] == "path" for p in oas["paths"]["/api/v2/organizations/{organization_id}/requests"]["get"]["parameters"])
+          and list(oas["paths"]["/api/v2/organizations/{organization_id}/requests"]) == ["get"])
+    props = oas["components"]["schemas"]["RequestList"]["properties"]
+    check("oas: every status field is in the response schema, and there is no clock field",
+          all(f in props for f in rd["spec"]["resource"]["additionalStatusFields"]) and "readAt" not in props, list(props))
+    prog = verbs[0]["responseTransform"]["inline"]
+
+    # no program of the chart uses a non-deterministic builtin
+    allp = [p for d in docs.values() if d.get("kind") == "RestDefinition" for p in programs(d)]
+    check("no non-deterministic builtin in any program of the chart (%d programs)" % len(allp), len(allp) >= 4
+          and not [n for n, p in allp if FORBIDDEN.search(p)], [n for n, p in allp if FORBIDDEN.search(p)])
+    check("planted: the detector sees a clock, input and the environment (it must, or the check above proves nothing)",
+          all(FORBIDDEN.search(x) for x in ("now as $n | .", ".a | input", "$ENV.HOME", "[.[] | localtime]")))
+    check("planted: the detector leaves a field called 'now_x' and fromdateiso8601 alone",
+          not FORBIDDEN.search(".now_x | fromdateiso8601"))
+
+    # 250 requests, the OLDEST the only unresolved one: it is first, and the cut keeps 200
+    body = {"requests": [req(i, "solved", updated=f"2026-{12 - (i // 28):02d}-{(i % 28) + 1:02d}T10:00:00Z") for i in range(249)] + [req(249, "open", updated="2025-01-01T00:00:00Z")],
+            "meta": {"has_more": False, "after_cursor": "x"}}
+    body["requests"] = [body["requests"][(k * 37 + 11) % 250] for k in range(250)]  # NOT in date order: the vendor promises no order
+    check("planted input: the 250 requests arrive in neither date order", [r["updated_at"] for r in body["requests"]] not in (sorted(r["updated_at"] for r in body["requests"]), sorted((r["updated_at"] for r in body["requests"]), reverse=True)))
+    rc, out, err = run_jq(prog, body)
+    st = json.loads(out) if rc == 0 else {}
+    check("250 requests: count 200, truncated, the old open request is first", rc == 0 and st["count"] == 200 and st["truncated"] is True
+          and len(st["items"]) == 200 and st["items"][0]["id"] == "1249" and st["items"][0]["status"] == "open", err or out[:200])
+    check("250 requests: after the open one, newest update first",
+          [i["updatedAt"] for i in st["items"][1:]] == sorted([i["updatedAt"] for i in st["items"][1:]], reverse=True))
+    declared = set(rd["spec"]["resource"]["additionalStatusFields"])
+    check("status has exactly the declared fields", set(st) == declared, set(st) ^ declared)
+    blob = json.dumps(st)
+    check("allowlist: no body, requester, collaborator or address", not any(x in blob for x in ("secret", "someone@", "requester", "collaborator")), blob[:200])
+    # determinism: same input, same bytes, twice
+    rc2, out2, _ = run_jq(prog, body)
+    check("deterministic: the same body gives the same output byte for byte", out == out2 and rc2 == 0)
+    # small, resolved, field mapping
+    small = {"requests": [req(1, "solved", updated="2026-12-02T10:00:00Z", custom_fields=[{"id": 31750115749148, "value": "ref-1"}]),
+                          req(2, "open", updated="2026-12-01T10:00:00Z")], "meta": {"has_more": False}}
+    st = json.loads(run_jq(prog, small)[1])
+    check("order: unresolved first although older", [i["id"] for i in st["items"]] == ["1002", "1001"] and st["truncated"] is False, st)
+    one = st["items"][1]
+    check("fields: resolvedAt, channel, formId, krateoReference, organizationId",
+          (one["resolvedAt"], one["channel"], one["formId"], one["krateoReference"], one["organizationId"]) == ("2026-12-02T10:00:00Z", "email", "31750463383196", "ref-1", "7001") and st["items"][0]["resolvedAt"] is None, one)
+    # old resolved requests are NOT dropped (the list mirrors the service desk)
+    st = json.loads(run_jq(prog, {"requests": [req(1, "closed", updated="2019-01-01T00:00:00Z")], "meta": {"has_more": False}})[1])
+    check("an old resolved request stays listed", st["count"] == 1, st)
+    # empty collection read completely: an empty list, not a failure
+    rc, out, err = run_jq(prog, {"requests": [], "meta": {"has_more": False}})
+    st = json.loads(out) if rc == 0 else {}
+    check("0 requests: items [] count 0 truncated false (an empty list, apart from never read)", rc == 0 and st == {"items": [], "count": 0, "truncated": False}, err or out)
+    # more pages the walk did not read: truncated
+    st = json.loads(run_jq(prog, {"requests": [req(1)], "meta": {"has_more": True}})[1])
+    check("has_more still true: truncated", st["truncated"] is True)
+    # the guard
+    for name, bad in (("two organisations", [req(1, org=7001), req(2, org=7002)]), ("a request without an organisation", [req(1, org=7001), req(2, org=None)])):
+        rc, out, err = run_jq(prog, {"requests": bad, "meta": {"has_more": False}})
+        check(f"guard: {name} -> the program fails with OrganizationNotVerified and writes nothing", rc != 0 and out == "" and "OrganizationNotVerified" in err, err)
+    # an answer that holds no list of requests is NOT "0 requests": the program fails and writes nothing
+    for name, bad in (("an empty object", {}), ("requests null", {"requests": None}), ("requests a string", {"requests": "x"}),
+                      ("requests an object", {"requests": {"a": 1}}), ("an element null", {"requests": [req(1), None]}),
+                      ("an element not an object", {"requests": [req(1), 5]}), ("an error body", {"error": "Forbidden", "description": "x"}),
+                      ("a string body", "oops"), ("a null body", None)):
+        rc, out, err = run_jq(prog, bad)
+        check(f"unexpected answer: {name} -> the program fails with UnexpectedAnswer and writes nothing", rc != 0 and out == ""
+              and ("UnexpectedAnswer" in err), err)
+    # equal updated_at: id is the last sort key, so the input order does not matter
+    same = [req(i, "solved", updated="2026-12-02T10:00:00Z") for i in (5, 3, 9, 1)] + [req(i, "open", updated="2026-12-02T10:00:00Z") for i in (8, 2)]
+    a = run_jq(prog, {"requests": same, "meta": {"has_more": False}})
+    b = run_jq(prog, {"requests": list(reversed(same)), "meta": {"has_more": False}})
+    ids = [i["id"] for i in json.loads(a[1])["items"]]
+    check("equal updated_at: output byte-identical for swapped input order, open first, then by id", a[0] == 0 and a[1] == b[1]
+          and ids == ["1002", "1008", "1001", "1003", "1005", "1009"], ids)
+    # the stand-in-free control for the guard: one organisation passes
+    check("guard control: one organisation, many requests, passes", run_jq(prog, {"requests": [req(1), req(2), req(3)], "meta": {"has_more": False}})[0] == 0)
+    check("declaration: no sort_by or sort_order is sent (the vendor's reference does not say whether they work with cursor pagination on this call)",
+          not [q for q in verbs[0].get("queries", []) if q["name"] in ("sort_by", "sort_order", "sort")], verbs[0].get("queries"))
+    print(f"{sum(base.RESULTS)}/{len(base.RESULTS)} checks passed")
+    return 0 if all(base.RESULTS) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
