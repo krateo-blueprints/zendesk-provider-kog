@@ -19,8 +19,8 @@ Curated history; release notes live in GitHub Releases.
    `requestKind.fieldId`, and `ticketFormId` if your requests use a form of your own. Earlier versions preset the
    ids of one Zendesk account.
 2. **Have Kyverno 1.16.0 or newer, with the cleanup controller** (`zendesk-organisations`), or switch retention
-   off. Without the kind the update stops. With it, the cluster's copies of solved or closed requests are deleted
-   12 months after their last change. The requests in Zendesk are not touched. Choose another period with
+   off. Without the kind the update stops. With it, the cluster's copies of a request (with its conversation,
+   history and reply objects) are deleted 12 months after it was closed. Nothing in Zendesk is touched. Choose another period with
    `retention.afterClosed` (whole hours, e.g. `"17520h"`), or keep copies for ever with `retention.afterClosed: "0"`;
    per organisation: `organisations[].retention.afterClosed`.
 

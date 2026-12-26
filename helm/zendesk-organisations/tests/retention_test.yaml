@@ -24,7 +24,7 @@ tests:
       - equal:
           path: spec.matchConstraints.resourceRules
           value:
-            - {apiGroups: [zendesk.ogen.krateo.io], apiVersions: [v1alpha1], resources: [zendeskrequests]}
+            - {apiGroups: [zendesk.ogen.krateo.io], apiVersions: [v2], resources: [zendeskrequests]}
         documentIndex: 2
       - matchRegex: {path: "spec.conditions[0].expression", pattern: "duration\\('8760h'\\)"}
         documentIndex: 2
@@ -47,35 +47,37 @@ tests:
             - {kind: ServiceAccount, name: kyverno-cleanup-controller, namespace: kyverno}
         documentIndex: 1
 
-  - it: never deletes when a time is missing or unreadable (every condition checks the field first)
-    set:
-      organisations:
-        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
-    asserts:
-      - matchRegex: {path: "spec.conditions[0].expression", pattern: "^has\\(object.status\\) && has\\(object.status.status\\) && has\\(object.status.updated_at\\) && object.status.updated_at != ''"}
-        documentIndex: 2
-      - matchRegex: {path: "spec.conditions[0].expression", pattern: "has\\(object.status.resolved_at\\) && object.status.resolved_at != ''"}
-        documentIndex: 3
-
-  - it: a request is only deleted once solved or closed
+  - it: a request is only deleted once closed, never when solved
     set:
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
-      - matchRegex: {path: "spec.conditions[0].expression", pattern: "\\(object.status.status == 'solved' \\|\\| object.status.status == 'closed'\\)"}
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "^has\\(object.status\\) && has\\(object.status.status\\) && object.status.status == 'closed' && has\\(object.status.updated_at\\)"}
+        documentIndex: 2
+      - notMatchRegex: {path: "spec.conditions[0].expression", pattern: solved}
+        documentIndex: 2
+      - equal: {path: "spec.matchConstraints.resourceRules[0].apiVersions", value: [v2]}
         documentIndex: 2
 
-  - it: history adds its policy and its rights; conversation and reply add none
+  - it: conversation, history and reply copies go with their request, and the request waits for them
     set:
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
     asserts:
-      - hasDocuments: {count: 4}
+      - hasDocuments: {count: 6}
       - equal:
           path: rules
           value:
-            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests, zendeskrequesthistories], verbs: [list, delete]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests, zendeskrequestconversations, zendeskrequesthistories, zendeskrequestreplies], verbs: [list, delete]}
         documentIndex: 0
+      - lengthEqual: {path: spec.conditions, count: 4}
+        documentIndex: 2
+      - matchRegex: {path: "spec.conditions[1].expression", pattern: "!resource.List\\('zendesk.ogen.krateo.io/v1alpha1', 'zendeskrequestconversations'"}
+        documentIndex: 2
+      - matchRegex: {path: "spec.variables[0].expression", pattern: "resource.List\\('zendesk.ogen.krateo.io/v2', 'zendeskrequests', object.metadata.namespace\\)"}
+        documentIndex: 3
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "^variables.requests.size\\(\\) > 0 && variables.requests.all\\(r, .*r.status.status == 'closed'"}
+        documentIndex: 3
 
   - it: an organisation's own period beats the default
     set:

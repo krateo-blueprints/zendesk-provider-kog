@@ -136,21 +136,29 @@ leaves the Secret and its tokens in place.
 
 ### Retention of the platform's copies of requests
 
-A `ZendeskRequest` (and, where an organisation uses it, its history object) is a copy kept on the platform. `zendesk-organisations` deletes these copies a set time after the request is **solved or closed**. The time is counted from the **last change** (`updated_at`) of a solved or closed request, not from the closing itself: a later change moves it, so a copy is deleted later rather than earlier. It starts again if the request is reopened.
+A `ZendeskRequest` and, where an organisation uses them, its conversation, history and reply objects are copies kept on the platform. `zendesk-organisations` deletes them a set time after the request was **closed**. A solved request can still be reopened, so it stays. An end user is given no closing time: the time is counted from the request's last change, which for a closed request is the closing.
 
 | Setting | Meaning |
 |---|---|
 | `retention.afterClosed` | Whole hours, default `8760h` (12 months). `"0"` keeps copies for ever. Written as a string; an empty string is refused. |
 | `organisations[].retention.afterClosed` | The same, for one organisation; overrides the default. |
 | `retention.schedule` | Cron expression of the clean-up, default `17 3 * * *`. |
-| `retention.resourceVersion`, `retention.cleanupController` | The served version of the copy kinds, and the service account (default `kyverno/kyverno-cleanup-controller`) that is given the rights below. |
+| `retention.requestVersion`, `retention.resourceVersion`, `retention.cleanupController` | The served version of the request kind (`v2`) and of the other copy kinds (`v1alpha1`), and the service account (default `kyverno/kyverno-cleanup-controller`) that is given the rights below. |
 
 How it works: per organisation, in its namespace, one Kyverno `NamespacedDeletingPolicy` per copy kind (`policies.kyverno.io/v1beta1`; it needs Kyverno with the cleanup controller), and a `Role` that gives the cleanup controller exactly `list` and `delete` on those kinds in that namespace.
 
-- **The ticket at Zendesk is not touched.** The kinds have no delete verb: deleting a `ZendeskRequest` only releases its finalizer and never calls Zendesk, and a test keeps it so. Zendesk keeps its own copy by its own rules, set in Zendesk.
-- **Nothing is deleted when a time is missing or unreadable.** Each condition first checks that the status and the time exist, and an expression that cannot be evaluated makes Kyverno skip the object.
-- **A request that is never closed stays.**
-- **Conversation and reply copies are not covered yet.** They carry no request status and nothing links them to the request object, so a clock of their own would delete the thread of a request that is still open. They stay until they can follow their request (an owner reference set by whoever creates them, or a lookup of the request).
+- **Nothing at Zendesk is touched.** None of the kinds has a delete verb: deleting a copy only releases its finalizer and never calls Zendesk, and a test keeps it so. Zendesk keeps its own by its own rules, set in Zendesk.
+- **The other copies go with their request.** A conversation, history or reply object is deleted only when a request copy with its `spec.request_id`, in the same namespace, exists and is closed past the period. The request copy is deleted after them, in a later run.
+- **Nothing is deleted when something is missing or unreadable**: a status, a time, the request copy, the right to list.
+- **A copy whose refresh is broken keeps the last status it read**: if the request was not closed then, the copy stays until the refresh works again.
+- **A copy without a request copy stays.** To see how many there are, per namespace (name only the kinds that are installed):
+
+```sh
+kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.zendesk.ogen.krateo.io,zendeskrequesthistories.zendesk.ogen.krateo.io,zendeskrequestreplies.zendesk.ogen.krateo.io -A -o json |
+  jq -r '.items | (map(select(.kind == "ZendeskRequest") | "\(.metadata.namespace)/\(.status.id)")) as $requests
+    | map(select(.kind != "ZendeskRequest") | select("\(.metadata.namespace)/\(.spec.request_id)" as $k | $requests | index($k) | not) | .metadata.namespace)
+    | group_by(.) | .[] | "\(.[0]) \(length)"'
+```
 - Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`, or the install stops at the missing kind.
 - **Upgrading from 0.5.1 or earlier:** 0.5.1 has no retention; it applies from the first release that contains it, and it is on by default (12 months). That release needs **Kyverno 1.16.0 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). The version is read from Kyverno's CRDs, not run. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops at the missing kind.
 

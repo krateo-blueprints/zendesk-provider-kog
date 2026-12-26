@@ -3,15 +3,19 @@
   one Kyverno NamespacedDeletingPolicy per copy kind, run by Kyverno's cleanup controller on a schedule,
   and the Role that gives that controller exactly list and delete on those kinds, in that namespace only.
 
-  What a deletion does: it removes the Kubernetes object only. The kinds' RestDefinitions have no delete verb
-  (a deleted ZendeskRequest releases its finalizer and never calls Zendesk), so the ticket at Zendesk is untouched.
+  What a deletion does: it removes the Kubernetes object only. None of the kinds has a delete verb
+  (a deleted copy releases its finalizer and never calls Zendesk), so nothing at Zendesk is touched.
 
-  When a time cannot be read, nothing is deleted: every condition first checks that the field exists, and an
-  expression that fails to evaluate (an unparseable time) makes Kyverno skip the object.
+  CLOSED requests only. A solved request can still be reopened; a closed one can't. An end user is given no
+  closing time, so the period counts from the request's last change, which for a closed request is the closing.
 
-  Conversation and reply copies are NOT covered: they carry no request status and nothing links them to the
-  request object, so a clock of their own would delete the thread of a request that is still open. They need
-  an owner reference from the request (set by whoever creates them) or a lookup; until then they stay.
+  Conversation, history and reply copies carry no status. They name their request (spec.request_id, the request
+  copy's status.id, same namespace) and go only when such a request copy exists and is closed past the period. The
+  request copy waits until none of them is left, so a run can't leave them behind. A copy whose request copy is
+  missing stays.
+
+  When something cannot be read, nothing is deleted: every condition first checks that the field exists, and an
+  expression that fails to evaluate (an unparseable time, a refused list) makes Kyverno skip the object.
 
   "0" keeps copies for ever (nothing is rendered). The default is the top-level retention.afterClosed;
   an organisation can set its own in organisations[].retention.afterClosed.
@@ -34,6 +38,7 @@
 {{- $ctlSa := $ctl.serviceAccount | default "kyverno-cleanup-controller" }}
 {{- $ctlNs := $ctl.namespace | default "kyverno" }}
 {{- $ver := $r.resourceVersion | default "v1alpha1" }}
+{{- $reqVer := $r.requestVersion | default "v2" }}
 {{- $group := .Values.resourceGroup }}
 {{- $n := 0 }}
 {{- range $o := .Values.organisations }}
@@ -47,11 +52,22 @@
 {{- fail (printf "organisation number %d: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
 {{- end }}
 {{- if ne $period "0" }}
-{{- /* kind => [plural, expression]. Each condition reads only the object itself. */ -}}
-{{- $kinds := list }}
-{{- $kinds = append $kinds (dict "key" "request" "plural" "zendeskrequests" "when" "has(object.status) && has(object.status.status) && has(object.status.updated_at) && object.status.updated_at != '' && (object.status.status == 'solved' || object.status.status == 'closed') && time.now() - timestamp(object.status.updated_at) > duration('%s')") }}
-{{- if $o.history }}
-{{- $kinds = append $kinds (dict "key" "history" "plural" "zendeskrequesthistories" "when" "has(object.status) && has(object.status.status) && has(object.status.resolved_at) && object.status.resolved_at != '' && (object.status.status == 'solved' || object.status.status == 'closed') && time.now() - timestamp(object.status.resolved_at) > duration('%s')") }}
+{{- /* A request copy that is closed for longer than the period; `%s` is the object looked at. */ -}}
+{{- $closed := "has(%[1]s.status) && has(%[1]s.status.status) && %[1]s.status.status == 'closed' && has(%[1]s.status.updated_at) && %[1]s.status.updated_at != '' && time.now() - timestamp(%[1]s.status.updated_at) > duration('%[2]s')" }}
+{{- $children := list }}
+{{- if $o.conversation }}{{ $children = append $children (dict "key" "conversation" "plural" "zendeskrequestconversations") }}{{ end }}
+{{- if $o.history }}{{ $children = append $children (dict "key" "history" "plural" "zendeskrequesthistories") }}{{ end }}
+{{- if $o.reply }}{{ $children = append $children (dict "key" "reply" "plural" "zendeskrequestreplies") }}{{ end }}
+{{- /* The request copy: closed past the period, and no copy of it left. */ -}}
+{{- $reqConditions := list (dict "name" "closed-past-the-period" "expression" (printf $closed "object" $period)) }}
+{{- range $c := $children }}
+{{- $reqConditions = append $reqConditions (dict "name" (printf "no-%s-left" $c.key) "expression" (printf "has(object.status.id) && !resource.List('%s/%s', '%s', object.metadata.namespace).items.exists(c, has(c.spec) && has(c.spec.request_id) && c.spec.request_id == object.status.id)" $group $ver $c.plural)) }}
+{{- end }}
+{{- $kinds := list (dict "key" "request" "plural" "zendeskrequests" "version" $reqVer "conditions" $reqConditions) }}
+{{- /* Its copies: only when a request copy of that id exists, and every such one is closed past the period. */ -}}
+{{- $mine := printf "resource.List('%s/%s', 'zendeskrequests', object.metadata.namespace).items.filter(r, has(r.status) && has(r.status.id) && has(object.spec) && has(object.spec.request_id) && r.status.id == object.spec.request_id)" $group $reqVer }}
+{{- range $c := $children }}
+{{- $kinds = append $kinds (dict "key" $c.key "plural" $c.plural "version" $ver "variables" (list (dict "name" "requests" "expression" $mine)) "conditions" (list (dict "name" "its-request-is-closed-past-the-period" "expression" (printf "variables.requests.size() > 0 && variables.requests.all(r, %s)" (printf $closed "r" $period))))) }}
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -105,11 +121,14 @@ spec:
   matchConstraints:
     resourceRules:
       - apiGroups: [{{ $group | quote }}]
-        apiVersions: [{{ $ver | quote }}]
+        apiVersions: [{{ $k.version | quote }}]
         resources: [{{ $k.plural }}]
+  {{- with $k.variables }}
+  variables:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   conditions:
-    - name: older-than-retention
-      expression: {{ printf $k.when $period | quote }}
+    {{- toYaml $k.conditions | nindent 4 }}
 {{- end }}
 {{- end }}
 {{- end }}

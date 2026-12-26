@@ -127,11 +127,14 @@
       "properties": {
         "afterClosed": {
           "type": "string",
-          "description": "Whole hours after the last change (updated_at) of a request that is solved or closed, not after the closing itself, for example 8760h. \"0\" keeps copies for ever. The form is checked by the template, which refuses a wrong one without repeating it."
+          "description": "Whole hours after a request was closed (counted from its last change, which for a closed request is the closing), for example 8760h. \"0\" keeps copies for ever. The form is checked by the template, which refuses a wrong one without repeating it."
         },
         "schedule": {
           "type": "string",
           "description": "Five-field cron expression of the clean-up."
+        },
+        "requestVersion": {
+          "type": "string"
         },
         "resourceVersion": {
           "type": "string"

@@ -55,22 +55,23 @@ resourceGroup: zendesk.ogen.krateo.io
 # The served version of the generated ZendeskRequestConfiguration kind.
 configurationVersion: v1alpha1
 
-# How long the platform keeps its COPIES of support requests (the ZendeskRequest objects, and the history
-# objects of organisations that use them; conversation and reply copies are not covered yet). The ticket at Zendesk is never touched: a deleted
-# copy only disappears from the platform, and Zendesk keeps its own copy by its own rules.
-#   afterClosed: whole hours counted from the LAST CHANGE (updated_at) of a request that is solved or closed, not from the
-#     closing itself: a later change moves the clock, so a copy is deleted later rather than earlier (the clock also starts again
-#     if it is reopened). "0" keeps copies for ever. A request that is never closed is never deleted.
+# How long the platform keeps its COPIES of support requests: the ZendeskRequest objects and, for organisations that use
+# them, the conversation, history and reply objects of those requests. Nothing at Zendesk is touched: a deleted copy only
+# disappears from the platform, and Zendesk keeps its own by its own rules.
+#   afterClosed: whole hours after a request was CLOSED (not solved: a solved request can be reopened). It is counted from
+#     the request's last change, which for a closed request is the closing. "0" keeps copies for ever.
 #   Per organisation: organisations[].retention.afterClosed.
+#   The other copies go with their request copy; one whose request copy is missing stays (docs/configuration.md counts them).
 # Needs Kyverno with the policies.kyverno.io NamespacedDeletingPolicy kind (the cleanup controller). Without it set
-# afterClosed to "0", or the install stops at the missing kind. When a time is missing or unreadable nothing is deleted.
+# afterClosed to "0", or the install stops at the missing kind. When something is missing or unreadable nothing is deleted.
 # Operating notes: Kyverno 1.19.2 may stop sweeping after a failed sweep. Watch status.lastExecutionTime of every policy: older than
 # three runs of its schedule means the policy has stopped; restart the cleanup controller. The objects are updated in place by helm
 # upgrade (test/e2e/retention_uid_upgrade.sh checks it); don't delete and create them again.
 retention:
   afterClosed: 8760h              # 12 months
   schedule: "17 3 * * *"          # daily, in the cleanup controller's time zone (UTC by default)
-  resourceVersion: v1alpha1       # the served version of the generated copy kinds
+  requestVersion: v2              # the served version of the generated ZendeskRequest kind
+  resourceVersion: v1alpha1       # the served version of the conversation, history and reply kinds
   cleanupController:              # who gets the list and delete rights (Kyverno's defaults)
     serviceAccount: kyverno-cleanup-controller
     namespace: kyverno
