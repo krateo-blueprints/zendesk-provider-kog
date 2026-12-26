@@ -11,21 +11,28 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
-## 2026-12-26 — no preset ids: set the two field ids before updating
+## 2026-12-26 — 0.6.0: two things to do before updating
 
-`restDefinitions.request.referenceFieldId` and `requestKind.fieldId` now default to `0`, and `ticketFormId` to
-`null`. Earlier versions preset the ids of one Zendesk account. `ticketFormId` also accepts `0`, which means the
-brand's default form like `null`.
+**Before updating from 0.5.1 or earlier:**
 
-**Before updating**, if you relied on the presets, set all three to your instance's numbers. Without the two field
-ids the update is refused, and nothing changes:
+1. **Set your Zendesk numbers yourself** (`zendesk-kog`): `restDefinitions.request.referenceFieldId` and
+   `requestKind.fieldId`, and `ticketFormId` if your requests use a form of your own. Earlier versions preset the
+   ids of one Zendesk account.
+2. **Have Kyverno 1.16.0 or newer, with the cleanup controller** (`zendesk-organisations`), or switch retention
+   off. Without the kind the update stops. With it, the cluster's copies of solved or closed requests are deleted
+   12 months after their last change. The requests in Zendesk are not touched. Choose another period with
+   `retention.afterClosed` (whole hours, e.g. `"17520h"`), or keep copies for ever with `retention.afterClosed: "0"`;
+   per organisation: `organisations[].retention.afterClosed`.
+
+The three numbers now default to `0`, `0` and `null`; `ticketFormId` accepts `0`, which means the brand's default
+form like `null`. Without the two field ids the update is refused and nothing changes:
 
 - `restDefinitions.request.enabled requires restDefinitions.request.referenceFieldId: the id of the "Krateo reference" custom ticket field (end-user visible and editable) on the Zendesk instance`
 - `restDefinitions.request.enabled requires restDefinitions.request.requestKind.fieldId: the id of the "Request kind" tagger custom field (required for end users)`
 
-The ticket form is not checked: left unset, new requests use the brand's default form. Going back to an earlier
-version needs no step.
+The ticket form is not checked: left unset, new requests use the brand's default form.
 
+Retention is described in [configuration](./configuration.md#retention-of-the-platforms-copies-of-requests).
 Refusal messages of both charts no longer repeat the value they were given.
 
 ## 2026-12-21 — the chart declares the oasgen-provider it needs
