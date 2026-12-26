@@ -169,7 +169,7 @@
             "enabled": {"type": "boolean", "title": "Enabled", "default": false},
             "kind": {"type": "string", "title": "Kind", "default": "ZendeskRequestList"},
             "maxItems": {"type": "integer", "title": "Most requests kept", "minimum": 1, "maximum": 1000, "default": 200},
-            "paginate": {"type": "boolean", "title": "Read every page (oasgen-provider 1.23.0 or later)", "default": true},
+            "paginate": {"type": "boolean", "title": "Read every page (needs pagination on get)", "default": true},
             "maxPages": {"type": "integer", "title": "Most pages one read may walk", "minimum": 1, "maximum": 1000, "default": 50}
           }
         },

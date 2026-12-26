@@ -51,7 +51,7 @@ spec:
         # alone: if the requests carry more than one organisation number, or one has none, the program
         # FAILS (OrganizationNotVerified) and no new status is written. The first layer is the path.
         {{- if $c.paginate }}
-        # Every page is read and the items are joined BEFORE the transform runs (oasgen-provider >= 1.23.0). A walk that does
+        # Every page is read and the items are joined BEFORE the transform runs (needs an oasgen-provider version that supports pagination on get). A walk that does
         # not end well (a page unreadable, the bound reached) writes no new status: the previous complete list stays.
         itemsPath: requests
         pagination:

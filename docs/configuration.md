@@ -53,7 +53,7 @@ With all `false`, which is the default, the chart renders exactly what it did be
 | `restDefinitions.list.enabled` | `false` | emit the `ZendeskRequestList` `RestDefinition` and its ConfigMap: ONE read-only object per organisation that mirrors the requests of its support contact (path `/api/v2/organizations/{organization_id}/requests`). Needs `zendesk.baseUrl`. |
 | `restDefinitions.list.kind` | `ZendeskRequestList` | generated Kind. |
 | `restDefinitions.list.maxItems` | `200` | the most requests kept in status, in `[1, 1000]`; unresolved first, then the most recently updated. |
-| `restDefinitions.list.paginate` | `true` | read every page before the transform runs (needs oasgen-provider >= 1.23.0, which the chart now requires). `false` reads one page of 100, for a test against an older version only. |
+| `restDefinitions.list.paginate` | `true` | read every page before the transform runs (needs an oasgen-provider version that supports pagination on get; none published yet does, and it refuses the definition). `false` reads one page of 100, for a test only. |
 | `restDefinitions.list.maxPages` | `50` | the most pages (of 100) one read may walk, in `[1, 1000]`. Reaching it writes no new status (`PaginationIncompleteAtMaxPages`), never a short list. |
 | `restDefinitions.reply.enabled` | `false` | emit the `ZendeskRequestReply` `RestDefinition` and its ConfigMap: a fire-once dispatch that adds one public comment as the end user. Needs `zendesk.baseUrl`. |
 | `restDefinitions.reply.kind` | `ZendeskRequestReply` | generated Kind. |

@@ -89,8 +89,8 @@ restDefinitions:
     kind: ZendeskRequestList
     # The most requests kept in status, in [1, 1000]. Unresolved ones come first, then the most recently updated.
     maxItems: 200
-    # Read EVERY page of the list before the transform runs (needs oasgen-provider >= 1.23.0; an older one refuses the
-    # definition). false = one page of 100, only for a test against an older oasgen-provider.
+    # Read EVERY page of the list before the transform runs (needs an oasgen-provider version that supports pagination on get;
+    # without it the definition is refused). false = one page of 100, only for a test.
     paginate: true
     # The most pages (of 100) one read may walk when paginate is true, in [1, 1000]. Reaching it is an error, never a short list.
     maxPages: 50
