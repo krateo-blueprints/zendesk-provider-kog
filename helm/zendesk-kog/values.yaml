@@ -80,6 +80,21 @@ restDefinitions:
     enabled: false
     kind: ZendeskRequestHistory
 
+  # Read-only kind: ONE CR per organisation, whose status mirrors the list of the requests of the organisation's
+  # support contact (the token user), whatever channel they came in by. Off by default. Needs a
+  # ZendeskRequestListConfiguration per organisation (zendesk-organisations, organisations[].list: true).
+  # See templates/rd-list.yaml.
+  list:
+    enabled: false
+    kind: ZendeskRequestList
+    # The most requests kept in status, in [1, 1000]. Unresolved ones come first, then the most recently updated.
+    maxItems: 200
+    # Read EVERY page of the list before the transform runs (needs an oasgen-provider version that supports pagination on get;
+    # without it the definition is refused). false = one page of 100, only for a test.
+    paginate: true
+    # The most pages (of 100) one read may walk when paginate is true, in [1, 1000]. Reaching it is an error, never a short list.
+    maxPages: 50
+
   # Fire-once kind: one CR sends one public comment (and optionally solves the request) as the end user.
   # Off by default. Needs its own ZendeskRequestReplyConfiguration per organisation (zendesk-organisations,
   # organisations[].reply: true). See templates/rd-reply.yaml.

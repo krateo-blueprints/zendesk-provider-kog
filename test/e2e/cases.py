@@ -534,6 +534,81 @@ def reply_lost_case(name):
     return res["pass"]
 
 
+def list_case(name):
+    """ZendeskRequestList (chart installed with restDefinitions.list.enabled): every page is read, the list is cut at
+    maxItems (200), nothing but GET is sent, another organisation is refused, a mixed answer is never written."""
+    plural = f"zendeskrequestlists.{GROUP}"
+    ensure_configuration("ZendeskRequestListConfiguration")
+    k("-n", NS, "delete", plural, "--all", "--wait=true", check=False)
+
+    def make(obj, org):
+        k("apply", "-f", "-", inp=json.dumps({
+            "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestList",
+            "metadata": {"name": obj, "namespace": NS, "annotations": {"krateo.io/deletion-policy": "orphan"}},
+            "spec": {"configurationRef": {"name": "e2e", "namespace": NS}, "organization_id": org}}))
+
+    def messages(o):
+        return " ".join(c.get("message") or "" for c in (o.get("status") or {}).get("conditions", []))
+
+    def items(o):
+        return (o.get("status") or {}).get("items") or []
+
+    def pages(log):
+        return {e["query"].get("page[after]", ["-"])[0] for e in log if "/organizations/" in e["path"]}
+
+    wait = float(os.environ.get("RESYNC_SECONDS", "120")) + 15
+    checks, seen = {}, {}
+
+    # fewer requests than the cut: all listed, not truncated
+    admin("POST", "/_admin/reset", {"fill": 120})
+    make("all-requests", 7001)
+    o, c = kind_settle(plural.split(".")[0], "all-requests")
+    st = o.get("status") or {}
+    checks["under_cut"] = (c.get("Ready") or {}).get("status") == "True" and st.get("count") == 120 and st.get("truncated") is False
+
+    # 250 requests over three pages, cut at maxItems
+    admin("POST", "/_admin/reset", {"fill": 250})
+    time.sleep(wait)
+    o, c = kind_get(plural.split(".")[0], "all-requests")
+    st = o.get("status") or {}
+    log = admin("GET", "/_admin/log")
+    checks["three_pages"] = {"-", "c100", "c200"} <= pages(log)
+    checks["cut_at_maxItems"] = st.get("count") == 200 and len(items(o)) == 200 and st.get("truncated") is True
+    solved = [i.get("status") == "solved" for i in items(o)]
+    checks["unresolved_first"] = solved == sorted(solved) and len(items(o)) == 200
+    checks["only_get"] = bool(log) and all(e["method"] == "GET" for e in log)
+    version = o["metadata"]["resourceVersion"]
+    time.sleep(wait)
+    checks["unchanged_over_a_resync"] = kind_get(plural.split(".")[0], "all-requests")[0]["metadata"]["resourceVersion"] == version
+
+    # one request of another organisation on the second page: refused, the previous list stays
+    before = items(o)
+    admin("POST", "/_admin/reset", {"fill": 250, "list_mixed": 150})
+    time.sleep(wait)
+    o, _ = kind_get(plural.split(".")[0], "all-requests")
+    seen["mixed"] = messages(o)[:200]
+    checks["mixed_refused"] = "OrganizationNotVerified" in messages(o)
+    checks["mixed_keeps_previous_list"] = items(o) == before
+
+    # the same answer for a new object: not Ready and nothing written
+    make("mixed-first", 7001)
+    o, c = kind_settle(plural.split(".")[0], "mixed-first", want_ready=False)
+    checks["mixed_new_object_empty"] = (c.get("Ready") or {}).get("status") != "True" and not items(o)
+
+    # another organisation's number: the service refuses
+    admin("POST", "/_admin/reset", {"fill": 3})
+    make("foreign", 9999)
+    o, c = kind_settle(plural.split(".")[0], "foreign", want_ready=False)
+    seen["foreign"] = messages(o)[:200]
+    asked = [e for e in admin("GET", "/_admin/log") if e["path"] == "/api/v2/organizations/9999/requests"]
+    checks["foreign_asked"] = bool(asked)
+    checks["foreign_refused"] = (c.get("Ready") or {}).get("status") != "True" and "403" in messages(o)
+    checks["foreign_no_items"] = not items(o)
+
+    k("-n", NS, "delete", plural, "--all", "--wait=true", check=False)
+    return {"case": name, "pass": all(checks.values()), "checks": checks, "messages": seen}
+
+
 def history_case(name):
     """A ZendeskRequestHistory mirrors a request's status and timestamps into status, read as the end user. Another
     user's request answers 404: its CR is not Ready and carries nothing (the own-request CR is the positive control)."""
@@ -593,7 +668,9 @@ if __name__ == "__main__":
                 admin("GET", "/healthz"); break
             except Exception:
                 time.sleep(0.5)
-        ok = [SPECIAL[n](n) if n in SPECIAL else run(n) for n in names]
+        # "list" needs restDefinitions.list.enabled, so it is not part of "all": ci.sh runs it by name after enabling it.
+        special = {**SPECIAL, "list": list_case}
+        ok = [special[n](n) if n in special else run(n) for n in names]
     finally:
         pf.terminate()
     sys.exit(0 if all(ok) else 1)

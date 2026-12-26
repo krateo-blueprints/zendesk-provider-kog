@@ -58,3 +58,5 @@ jobs:
           python3 -I test/contract/test_comments_reply.py
       - name: offline contract test of the history kind (against the fake Zendesk, no cluster)
         run: python3 -I test/contract/test_history.py
+      - name: offline contract test of the list kind and of every jq program (no cluster)
+        run: python3 -I test/contract/test_list.py

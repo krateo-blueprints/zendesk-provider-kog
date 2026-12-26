@@ -20,6 +20,21 @@ tested. The features the kinds use are older (the newest, `queries` on `correlat
 1.6.0, 1.9.0 and 1.12.0 changed how calls are sent and retried. The measurements on 0.80.0 and 0.82.0 in
 [api.md](api.md) are of `ZendeskRequest` alone. Annotations only: the rendered objects don't change.
 
+## 2026-12-25 — a list of every request of the organisation's support contact
+
+Optional kind `ZendeskRequestList` (`restDefinitions.list`, off by default, byte-identical renders while off): ONE
+read-only object per organisation whose status mirrors the requests of the organisation's support contact, on
+`GET /api/v2/organizations/{organization_id}/requests`, with a second guard in the transform (`OrganizationNotVerified`).
+The list is meant to read every page before its transform runs, which needs an oasgen-provider version that supports
+pagination on `get`; none published yet does, and with `restDefinitions.list.paginate` true (the default) the definition
+is refused, so the list cannot be switched on. The other kinds need no newer version. An answer that holds no list of requests is refused
+(`UnexpectedAnswer`) and the previous status stays; only the administrators of the customer's platform
+(`organisations[].listReaderGroups`) can read the list. Tests: helm-unittest for both charts and
+`test/contract/test_list.py` (also checks that no program of the chart uses a non-deterministic builtin). On a kind
+cluster with oasgen-provider 1.21.0 against a stand-in service, necessarily with `paginate` false (one page): five requests in status and Ready, a wrong organisation
+refused (403, no items), a mixed-organisation body not written, the status unchanged over three resyncs. Not run
+against a real Zendesk. The walk over several pages has not been run with any oasgen-provider version.
+
 ## 2026-12-19 — read a request's status and timing, as the end user
 
 Optional kind `ZendeskRequestHistory` (`restDefinitions.history`, off by default, byte-identical renders while

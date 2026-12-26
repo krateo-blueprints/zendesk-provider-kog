@@ -62,7 +62,7 @@ spec:
   `<Kind>Configuration` of the kind it serves, so each needs a Configuration of its own. They name the
   SAME Secret as the organisation's ZendeskRequestConfiguration: one end-user token, no new credential.
 */ -}}
-{{- range $flag, $kind := dict "conversation" "ZendeskRequestConversationConfiguration" "reply" "ZendeskRequestReplyConfiguration" "history" "ZendeskRequestHistoryConfiguration" }}
+{{- range $flag, $kind := dict "conversation" "ZendeskRequestConversationConfiguration" "reply" "ZendeskRequestReplyConfiguration" "history" "ZendeskRequestHistoryConfiguration" "list" "ZendeskRequestListConfiguration" }}
 {{- if get $o $flag }}
 ---
 apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
@@ -81,6 +81,72 @@ spec:
         name: {{ $ref.name }}
         namespace: {{ $o.namespace }}
         key: {{ $ref.key | default "access_token" }}
+{{- end }}
+{{- end }}
+{{- if $o.list }}
+{{- /*
+  The ONE list object of the organisation, read-only. organizationId goes into the PATH of the service desk call that
+  names the organisation, so a login of another organisation is refused by the service, not filtered afterwards.
+*/ -}}
+{{- if not (and $o.organizationId (gt (int64 $o.organizationId) 0)) }}
+{{- fail (printf "%s.organizationId is required with list: true: the Zendesk number of the organisation, put in the path of the call that lists its requests" $where) }}
+{{- end }}
+{{- if not $o.listReaderGroups }}
+{{- fail (printf "%s.listReaderGroups is required with list: true: the groups that may read the list, the administrators of the customer's platform (requesterGroups never reads it)" $where) }}
+{{- end }}
+---
+apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
+kind: ZendeskRequestList
+metadata:
+  name: all-requests
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+  annotations:
+    zendesk.krateo.io/organization: {{ ($o.displayName | default $o.name) | quote }}
+spec:
+  configurationRef:
+    name: {{ $o.name }}
+    namespace: {{ $o.namespace }}
+  organization_id: {{ int64 $o.organizationId }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zendesk-list-reader-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+rules:
+  # ZendeskRequestList: ONE read-only CR per organisation. Only the administrators of the customer's platform read it:
+  # it also holds requests that the support contact sent by mail. Nobody creates, edits or deletes it by hand.
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestlistconfigurations]
+    verbs: [get, list]
+  - apiGroups: [{{ $.Values.resourceGroup | quote }}]
+    resources: [zendeskrequestlists]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zendesk-list-reader-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: zendesk-list-reader-{{ $o.name }}
+subjects:
+{{- range $o.listReaderGroups }}
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ . | quote }}
 {{- end }}
 {{- end }}
 {{- if $o.tokenRotation }}

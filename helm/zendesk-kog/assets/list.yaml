@@ -1,0 +1,103 @@
+openapi: 3.0.3
+info:
+  title: Zendesk Requests API - the token user's request list (KOG subset)
+  version: v1alpha1
+  description: |-
+    Hand-curated OpenAPI 3.0 subset for the LIST of the requests of ONE Zendesk end user
+    (GET /api/v2/organizations/{organization_id}/requests), called directly by rest-dynamic-controller. The bearer token is an end
+    user's OAuth access token (scope requests:read), so the list holds only what that user may read. The
+    organisation number is in the PATH, so the service itself filters by it: a login of another
+    organisation is refused instead of answered with foreign requests.
+    This resource is read-only: there is no create, update or delete, so a ZendeskRequestList CR
+    mirrors the list into status.
+
+    RequestList is the response AFTER the get verb's responseTransform, which keeps an allowlist of
+    each request's fields (no description, comment, requester or collaborator), orders them unresolved
+    first and then by last update, and cuts the list at a fixed size. It mirrors the service desk: what is
+    deleted there disappears at the next read. It is not Zendesk's own shape.
+servers:
+- url: '{{ .Values.zendesk.baseUrl }}'
+  description: The Zendesk instance.
+security:
+- bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: OAuth access token of the customer's Zendesk END USER (support contact), obtained
+        through the authorization-code grant. Never an admin, agent or client_credentials token.
+  schemas:
+    RequestListItem:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The request number.
+        subject:
+          type: string
+        status:
+          type: string
+          description: new, open, pending, hold, solved or closed.
+        priority:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+        resolvedAt:
+          type: string
+          nullable: true
+          description: updated_at when the request is solved or closed, else null.
+        channel:
+          type: string
+          nullable: true
+          description: The way the request came in (Zendesk's via.channel).
+        formId:
+          type: string
+          nullable: true
+          description: The number of the ticket form (the service desk gives no name).
+        krateoReference:
+          type: string
+          nullable: true
+          description: The correlation token of a request filed from the portal.
+        organizationId:
+          type: string
+          nullable: true
+    RequestList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestListItem'
+        count:
+          type: integer
+          format: int64
+          description: The number of items kept.
+        truncated:
+          type: boolean
+          description: True when more requests exist than are listed.
+paths:
+  /api/v2/organizations/{organization_id}/requests:
+    get:
+      operationId: listOrganizationRequests
+      summary: List the requests of one organisation, as the token user may read them
+      tags:
+      - request
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        description: Zendesk organisation number. The service refuses a login that is not of this organisation.
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestList'

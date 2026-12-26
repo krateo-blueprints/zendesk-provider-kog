@@ -1,0 +1,16 @@
+{{- /*
+The ConfigMap embedding the list kind's hand-curated OAS subset (assets/list.yaml), run
+through `tpl` so servers[0].url resolves to zendesk.baseUrl. Renders only when
+restDefinitions.list.enabled (off by default).
+*/ -}}
+{{- if .Values.restDefinitions.list.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-list
+  labels:
+    {{- include "zendesk-kog.labels" . | nindent 4 }}
+data:
+  list.yaml: |
+{{ tpl (.Files.Get "assets/list.yaml") . | indent 4 }}
+{{- end }}

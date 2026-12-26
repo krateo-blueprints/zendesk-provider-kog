@@ -62,6 +62,25 @@
             "type": "boolean",
             "description": "Also render a ZendeskRequestHistoryConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestHistory kind (zendesk-kog restDefinitions.history.enabled) can read its requests' status and timestamps. Adds the kind's Role rules to requesterGroups. Default false."
           },
+          "organizationId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The organisation's number in the service desk. Required with list: true; it goes into the path of the call that lists the organisation's requests."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "The organisation's name as the portal shows it (annotation zendesk.krateo.io/organization on the list object). Default: name."
+          },
+          "listReaderGroups": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1},
+            "description": "Groups that may read the list object (get/list/watch zendeskrequestlists and zendeskrequestlistconfigurations in the namespace): the administrators of the customer's platform. Required with list: true. The list holds every request of the support contact, also those sent by mail, so requesterGroups never reads it."
+          },
+          "list": {
+            "type": "boolean",
+            "description": "Also render a ZendeskRequestListConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestList kind (zendesk-kog restDefinitions.list.enabled) can read the list of the requests of the organisation's support contact. Needs listReaderGroups; requesterGroups gets nothing of this kind. Default false."
+          },
           "reply": {
             "type": "boolean",
             "description": "Also render a ZendeskRequestReplyConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestReply kind (zendesk-kog restDefinitions.reply.enabled) can add comments. Adds the kind's Role rules to requesterGroups. Default false."

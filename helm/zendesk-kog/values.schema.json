@@ -161,6 +161,18 @@
             }
           }
         },
+        "list": {
+          "type": "object",
+          "title": "List (all requests of the organisation's support contact)",
+          "description": "Read-only kind: one CR per organisation, whose status mirrors the requests of one organisation's support contact (Requests API, GET /api/v2/organizations/{organization_id}/requests), whatever channel they came in by. Needs a ZendeskRequestListConfiguration per organisation. Off by default.",
+          "properties": {
+            "enabled": {"type": "boolean", "title": "Enabled", "default": false},
+            "kind": {"type": "string", "title": "Kind", "default": "ZendeskRequestList"},
+            "maxItems": {"type": "integer", "title": "Most requests kept", "minimum": 1, "maximum": 1000, "default": 200},
+            "paginate": {"type": "boolean", "title": "Read every page (needs pagination on get)", "default": true},
+            "maxPages": {"type": "integer", "title": "Most pages one read may walk", "minimum": 1, "maximum": 1000, "default": 50}
+          }
+        },
         "reply": {
           "type": "object",
           "title": "Reply (add a comment to a request)",
