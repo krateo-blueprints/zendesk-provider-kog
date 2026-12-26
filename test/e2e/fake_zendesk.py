@@ -68,6 +68,8 @@ Admin hooks (no auth, test only):
   "foreign": [<request id>, ...] marks requests as filed by ANOTHER user (Show Request answers 404 for the
   token's user); "overrides": {"<request id>": {"status": ..., "created_at": ..., "updated_at": ...}} sets
   those fields of a seeded request.
+  "list_mixed": <index> makes the request at that position of the organisation list belong to another organisation.
+  GET /api/v2/organizations/7001/requests is the organisation's list (every 5th request solved); any other number is 403.
   GET  /_admin/log    -> list of recorded calls since the last reset
   GET  /_admin/comments -> every stored comment thread
   GET  /_admin/store  -> every stored request
@@ -80,6 +82,8 @@ from urllib.parse import urlparse, parse_qs
 import re
 COMMENTS_PATH = re.compile(r"^/api/v2/requests/([0-9]+)/comments$")
 REQUEST_PATH = re.compile(r"^/api/v2/requests/([0-9]+)$")
+ORG_LIST_PATH = re.compile(r"^/api/v2/organizations/([0-9]+)/requests$")
+ORG = 7001   # the made-up organisation of the token's user
 LOCK = threading.Lock()
 STATE = {}
 
@@ -118,6 +122,7 @@ def reset(cfg):
                   "final": cfg.get("final", "absent"), "foreign": {int(x) for x in (cfg.get("foreign") or [])},
                   "contradict_at_page": cfg.get("contradict_at_page"),
                   "force_cursor": bool(cfg.get("force_cursor")),
+                  "list_mixed": cfg.get("list_mixed"),
                   "lose_post_response": cfg.get("lose_post_response"),
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
@@ -235,6 +240,29 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
         return self.send(200, {"request": item})
 
+    def list_organization(self, org):
+        """GET /api/v2/organizations/{id}/requests: cursor pagination; another organisation is refused with 403."""
+        u, bearer = self.record()
+        if not accept_ok(self.headers.get("Accept")):
+            return self.send(415, {"error": "Unsupported Media Type"})
+        if not bearer:
+            return self.send(401, {"error": "Couldn't authenticate you"})
+        if org != ORG:
+            return self.send(403, {"error": "Forbidden", "description": "You do not have access to this organization."})
+        q = parse_qs(u.query)
+        if "page[size]" not in q:
+            return self.send(400, {"error": "InvalidPaginationParameter"})
+        size = min(int(q["page[size]"][0]), 100)
+        start = int(q.get("page[after]", ["c0"])[0][1:])
+        mixed = STATE.get("list_mixed")   # position of the one request that belongs to another organisation
+        items = [dict(r, organization_id=ORG + 1 if n == mixed else ORG, status="solved" if n % 5 == 0 else "open")
+                 for n, r in enumerate(STATE["items"])]
+        end = min(start + size, len(items))
+        meta = {"has_more": end < len(items)}
+        if end < len(items):
+            meta["after_cursor"] = f"c{end}"
+        return self.send(200, {"requests": items[start:end], "meta": meta, "links": {}})
+
     def do_PUT(self):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
@@ -277,6 +305,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True})
             if u.path == "/_admin/comments":
                 return self.send(200, STATE["comments"])
+            m = ORG_LIST_PATH.match(u.path)
+            if m:
+                return self.list_organization(int(m.group(1)))
             m = COMMENTS_PATH.match(u.path)
             if m:
                 return self.list_comments(int(m.group(1)))

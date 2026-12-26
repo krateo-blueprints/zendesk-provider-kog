@@ -71,6 +71,11 @@ for crd in zendeskrequestconversations zendeskrequestreplies zendeskrequesthisto
 done
 wait_rdc || fail "request controller not rolled out"
 
+# the list kind is off unless asked for
+if K get crd zendeskrequestlists.zendesk.ogen.krateo.io >/dev/null 2>&1 || [ -n "$(K -n krateo-system get restdefinitions.ogen.krateo.io -o name | grep -e '-list$')" ]; then
+  fail "the list kind exists although restDefinitions.list.enabled was not set"
+fi
+
 # every case but cap, derived from cases.py itself so a new case is never silently skipped
 NAMES=$(python3 -I - <<PY
 import re
@@ -90,6 +95,15 @@ echo "== cap case, listMaxPages=2"
 install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDefinitions.request.listMaxPages=2 || fail "helm upgrade listMaxPages"
 sleep 20; wait_rdc || fail "controller not rolled out after listMaxPages"
 python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
+
+echo "== list case, restDefinitions.list.enabled"
+install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDefinitions.list.enabled=true || fail "helm upgrade list"
+for crd in zendeskrequestlists zendeskrequestlistconfigurations; do
+  for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
+  K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
+done
+wait_rdc || fail "controllers not rolled out with the list kind"
+python3 -I test/e2e/cases.py list || { echo "::error::list case failed"; rc=1; }
 
 crd_status_has_queue() {
   K get crd zendeskrequests.zendesk.ogen.krateo.io -o json | python3 -c '
