@@ -128,3 +128,18 @@ tests:
         - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "30days"}}
     asserts:
       - failedTemplate: {errorMessage: "organisation number 2: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies"}
+
+  - it: refuses an empty period instead of reading it as unset
+    set:
+      retention.afterClosed: ""
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorPattern: "retention.afterClosed must not be empty"}
+
+  - it: refuses an empty period of one organisation, naming its number
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: ""}}
+    asserts:
+      - failedTemplate: {errorPattern: "organisation number 1: retention.afterClosed must not be empty"}

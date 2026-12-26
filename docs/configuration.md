@@ -140,7 +140,7 @@ A `ZendeskRequest` (and, where an organisation uses it, its history object) is a
 
 | Setting | Meaning |
 |---|---|
-| `retention.afterClosed` | Whole hours, default `8760h` (12 months). `"0"` keeps copies for ever. Written as a string. |
+| `retention.afterClosed` | Whole hours, default `8760h` (12 months). `"0"` keeps copies for ever. Written as a string; an empty string is refused. |
 | `organisations[].retention.afterClosed` | The same, for one organisation; overrides the default. |
 | `retention.schedule` | Cron expression of the clean-up, default `17 3 * * *`. |
 | `retention.resourceVersion`, `retention.cleanupController` | The served version of the copy kinds, and the service account (default `kyverno/kyverno-cleanup-controller`) that is given the rights below. |

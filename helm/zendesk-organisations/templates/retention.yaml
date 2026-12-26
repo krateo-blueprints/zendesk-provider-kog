@@ -18,6 +18,10 @@
 */ -}}
 {{- $r := .Values.retention | default dict }}
 {{- $hours := "^([1-9][0-9]*h|0)$" }}
+{{- /* An empty string is refused: `default` would read it as unset and turn deletion on. */ -}}
+{{- if and (hasKey $r "afterClosed") (eq (toString $r.afterClosed) "") }}
+{{- fail "retention.afterClosed must not be empty: a whole number of hours such as 8760h, or 0 to keep copies" }}
+{{- end }}
 {{- $defaultPeriod := toString ($r.afterClosed | default "8760h") }}
 {{- if not (regexMatch $hours $defaultPeriod) }}
 {{- fail "retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" }}
@@ -35,6 +39,9 @@
 {{- range $o := .Values.organisations }}
 {{- $n = add1 $n }}
 {{- $ro := $o.retention | default dict }}
+{{- if and (hasKey $ro "afterClosed") (eq (toString $ro.afterClosed) "") }}
+{{- fail (printf "organisation number %d: retention.afterClosed must not be empty: a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
+{{- end }}
 {{- $period := toString ($ro.afterClosed | default $defaultPeriod) }}
 {{- if not (regexMatch $hours $period) }}
 {{- fail (printf "organisation number %d: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
