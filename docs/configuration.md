@@ -152,6 +152,7 @@ How it works: per organisation, in its namespace, one Kyverno `NamespacedDeletin
 - **A request that is never closed stays.**
 - **Conversation and reply copies are not covered yet.** They carry no request status and nothing links them to the request object, so a clock of their own would delete the thread of a request that is still open. They stay until they can follow their request (an owner reference set by whoever creates them, or a lookup of the request).
 - Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`, or the install stops at the missing kind.
+- **Upgrading from 0.5.1 or earlier:** 0.5.1 has no retention; it applies from the first release that contains it, and it is on by default (12 months). That release needs **Kyverno 1.16.0 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). The version is read from Kyverno's CRDs, not run. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops at the missing kind.
 
 ## Group and logging
 

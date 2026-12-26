@@ -6,6 +6,9 @@ description: >-
   naming (never holding) the Secret with its end-user Zendesk token. Install it
   after zendesk-kog, whose RestDefinition generates the ZendeskRequestConfiguration
   kind. The token Secret is created by an administrator, once per organisation.
+  Retention of copies of closed requests (on by default) needs Kyverno 1.16.0 or
+  later with the cleanup controller (read from its CRDs, not run); without it set
+  retention.afterClosed to "0". 0.5.1 has no retention.
 type: application
 version: CHART_VERSION
 appVersion: CHART_VERSION
