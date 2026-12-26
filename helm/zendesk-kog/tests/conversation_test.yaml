@@ -6,7 +6,7 @@ release:
   name: zendesk-kog
   namespace: krateo-system
 set:
-  zendesk.baseUrl: https://krateo.zendesk.com
+  zendesk.baseUrl: https://example.zendesk.com
 tests:
   - it: renders nothing by default, so existing installs render byte-identically
     asserts:
@@ -78,7 +78,7 @@ tests:
     template: templates/configmaps-conversation.yaml
     asserts:
       - equal: {path: metadata.name, value: zendesk-kog-conversation}
-      - matchRegex: {path: 'data["conversation.yaml"]', pattern: "servers:\\n- url: 'https://krateo.zendesk.com'"}
+      - matchRegex: {path: 'data["conversation.yaml"]', pattern: "servers:\\n- url: 'https://example.zendesk.com'"}
       - matchRegex: {path: 'data["conversation.yaml"]', pattern: "\\n  /api/v2/requests/\\{request_id\\}/comments:\\n    get:\\n"}
       - notMatchRegex: {path: 'data["conversation.yaml"]', pattern: "\\n    (post|put|patch|delete):"}
       - notMatchRegex: {path: 'data["conversation.yaml"]', pattern: "svc.cluster.local|plugin"}

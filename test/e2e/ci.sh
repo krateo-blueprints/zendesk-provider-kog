@@ -40,6 +40,8 @@ install() {
     --set restDefinitions.conversation.enabled=true \
     --set restDefinitions.reply.enabled=true \
     --set restDefinitions.history.enabled=true \
+    --set restDefinitions.request.referenceFieldId=90000000000001 \
+    --set restDefinitions.request.requestKind.fieldId=90000000000002 \
     --set zendesk.baseUrl="http://fake-zendesk.$NS.svc.cluster.local:8080" \
     --set-string 'restDefinitions.request.subjectPrefix=[e2e] ' "$@"
 }
@@ -62,8 +64,8 @@ wait_rdc() {
   done
 }
 
-echo "== install, queue.fieldId=31750999999001"
-install --set restDefinitions.request.queue.fieldId=31750999999001 || fail "helm install"
+echo "== install, queue.fieldId=90000000000003"
+install --set restDefinitions.request.queue.fieldId=90000000000003 || fail "helm install"
 wait_crd yes || fail "CRD has no queue with fieldId set"
 for crd in zendeskrequestconversations zendeskrequestreplies zendeskrequesthistories zendeskrequestconversationconfigurations zendeskrequestreplyconfigurations zendeskrequesthistoryconfigurations; do
   for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
@@ -87,7 +89,7 @@ rc=0
 python3 -I test/e2e/cases.py $NAMES || { echo "::error::main cases failed"; rc=1; }
 
 echo "== cap case, listMaxPages=2"
-install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDefinitions.request.listMaxPages=2 || fail "helm upgrade listMaxPages"
+install --set restDefinitions.request.queue.fieldId=90000000000003 --set restDefinitions.request.listMaxPages=2 || fail "helm upgrade listMaxPages"
 sleep 20; wait_rdc || fail "controller not rolled out after listMaxPages"
 python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
 

@@ -23,8 +23,9 @@ The two manifests are the repo's `samples/`, colocated for a self-contained run:
 
 - Krateo with the oasgen-provider / rest-dynamic-controller release that ships
   `correlation.observe` `queries` and dispatch `requestTransform` (TODO(version)).
-- The chart installed with `restDefinitions.request.enabled=true` and
-  `zendesk.baseUrl=https://<subdomain>.zendesk.com`.
+- The chart installed with `restDefinitions.request.enabled=true`,
+  `zendesk.baseUrl=https://<subdomain>.zendesk.com` and the ids of your instance's two ticket fields,
+  `restDefinitions.request.referenceFieldId` and `restDefinitions.request.requestKind.fieldId`.
 - A Secret `zendesk-request-token` holding the END USER's OAuth access token under the key
   `access_token`, created by the administrator (or by `zendesk-organisations` with
   `tokenRotation`). Never an admin, agent or API token.

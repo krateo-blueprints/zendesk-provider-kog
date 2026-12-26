@@ -11,7 +11,7 @@ shape is taken from Zendesk's documentation, NOT from a capture:
     final page is undocumented, so it is a test knob (absent | null | present).
   - POST takes the {"request": {...}} envelope; a body without comment.body is refused (422).
   - GET refuses a request whose Accept header is missing, empty or names no JSON type: 415, BEFORE
-    authentication. This one is MEASURED, not documented: on krateo.zendesk.com (2026-11-22),
+    authentication. This one is MEASURED, not documented: on a Zendesk instance (2026-11-22),
     GET /api/v2/requests answered 415 with no Accept, an empty Accept, application/xml or text/html,
     and 401 (auth reached) with */*, application/json, application/json;q=0.9,
     application/problem+json or application/merge-patch+json. A POST with no Accept was not refused
@@ -93,11 +93,11 @@ def accept_ok(value):
 
 
 def reset(cfg):
-    ref_field = int(cfg.get("ref_field", 31750115749148))
+    ref_field = int(cfg.get("ref_field", 90000000000001))
     refs = {int(k): v for k, v in (cfg.get("refs") or {}).items()}
     items = []
     for i in range(int(cfg.get("fill", 0))):
-        cf = [{"id": 31750395634972, "value": "request_kind_bug"}]
+        cf = [{"id": 90000000000002, "value": "request_kind_bug"}]
         if i in refs:
             cf.append({"id": ref_field, "value": refs[i]})
         items.append(_item(1000 + i, f"filler {i}", f"seeded {i}", cf))

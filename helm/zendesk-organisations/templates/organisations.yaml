@@ -87,7 +87,7 @@ spec:
 {{- $z := $.Values.zendesk | default dict }}
 {{- $tr := $.Values.tokenRotation | default dict }}
 {{- if not (and $z.baseUrl (regexMatch "^https://[^/?#]+$" $z.baseUrl)) }}
-{{- fail (printf "%s.tokenRotation needs zendesk.baseUrl, the instance URL with no path (e.g. https://krateo.zendesk.com), got %q" $where (toString $z.baseUrl)) }}
+{{- fail (printf "%s.tokenRotation needs zendesk.baseUrl, the instance URL with no path (e.g. https://example.zendesk.com), got %q" $where (toString $z.baseUrl)) }}
 {{- end }}
 {{- if not (and $o.oauthClientId (regexMatch "^[A-Za-z0-9._-]+$" (toString $o.oauthClientId))) }}
 {{- fail (printf "%s.tokenRotation needs %s.oauthClientId: the identifier of the PUBLIC OAuth client this organisation's token was authorized with (one client per customer; a refresh must use that same client)" $where $where) }}

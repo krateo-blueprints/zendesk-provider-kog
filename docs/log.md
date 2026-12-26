@@ -11,6 +11,21 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2026-12-26 — no preset ids: set the two field ids before updating
+
+`restDefinitions.request.referenceFieldId` and `requestKind.fieldId` now default to `0`, and `ticketFormId` to
+`null`. Earlier versions preset the ids of one Zendesk account. `ticketFormId` also accepts `0`, which means the
+brand's default form like `null`.
+
+**Before updating**, if you relied on the presets, set all three to your instance's numbers. Without the two field
+ids the update is refused, and nothing changes:
+
+- `restDefinitions.request.enabled requires restDefinitions.request.referenceFieldId: the id of the "Krateo reference" custom ticket field (end-user visible and editable) on the Zendesk instance`
+- `restDefinitions.request.enabled requires restDefinitions.request.requestKind.fieldId: the id of the "Request kind" tagger custom field (required for end users)`
+
+The ticket form is not checked: left unset, new requests use the brand's default form. Going back to an earlier
+version needs no step.
+
 ## 2026-12-21 — the chart declares the oasgen-provider it needs
 
 `krateo.io/requires-oasgen-provider: ">= 1.17.0"`. Until now only the documentation named versions, so nothing that
@@ -90,7 +105,7 @@ chart check requires; the repository gains `LICENSE` (Apache-2.0) and Dependabot
 ## 2026-11-21 — rotation lifetimes measured
 
 The refresh grant grants the lifetimes it requests: 172800 s access and 2592000 s refresh, requested
-and granted alike, on krateo.zendesk.com. The authorization-code grant requests none and returns
+and granted alike, on a Zendesk instance. The authorization-code grant requests none and returns
 Zendesk's 30-minute default (1799 s), so the first token after an authorization is short-lived until
 the first rotation. The defaults (`refreshInterval: 24h`, half of a 48 h token) stand.
 
@@ -142,7 +157,7 @@ Zendesk issues end-user access tokens that expire (30 minutes by default for cli
 generator runs the `refresh_token` grant on the public client, and an `ExternalSecret` merges the new pair
 back into the administrator's Secret. Decided over a bespoke refresher service: rotation is ESO's job, and
 no credential-handling component is added to this repository. Proven on a disposable GKE cluster with
-ESO 2.14 against krateo.zendesk.com: 6 successful rotations, no rotation on an ESO restart, and the Secret
+ESO 2.14 against a Zendesk instance: 6 successful rotations, no rotation on an ESO restart, and the Secret
 kept when the ExternalSecret is deleted. The wrapper plugin is to be removed too, once rest-dynamic-controller
 can express the ZendeskRequest correlation (transformed correlation items, cursor pagination ending on
 `has_more`).
@@ -184,7 +199,7 @@ service desk ("Open in Zendesk") needs this one. The plugin derives it from a wh
 and `ZENDESK_BASE_URL`; with neither it sets nothing rather than a wrong link. Additive: a new
 read-only status field, generated into the CRD by oasgen at its first render.
 
-Also, 0.2.0 was proven end to end against krateo.zendesk.com (file, identity, fire-once lookup,
+Also, 0.2.0 was proven end to end against a Zendesk instance (file, identity, fire-once lookup,
 401 on token expiry, public-client refresh, delete leaves the request in Zendesk): see #9.
 
 ## 2026-11-11 — `ZendeskRequest`: support requests as the customer's end user

@@ -154,7 +154,7 @@ def run(name):
     }
     if want_posts and posts:
         b = (posts[0].get("body") or {}).get("request") or {}
-        refs = [f for f in b.get("custom_fields", []) if f.get("id") == 31750115749148]
+        refs = [f for f in b.get("custom_fields", []) if f.get("id") == 90000000000001]
         checks["envelope"] = bool(refs) and refs[0].get("value") == token and b.get("subject", "").startswith("[e2e] ")
     if want_posts and not posts:
         checks["envelope"] = False
@@ -340,7 +340,7 @@ def refused_trace(name):
     return res["pass"]
 
 
-QUEUE_FIELD = 31750999999001   # the fake's "Krateo queue" field id; install with queue.fieldId=this
+QUEUE_FIELD = 90000000000003   # the fake's "Krateo queue" field id; install with queue.fieldId=this
 
 
 def queue_case(name):

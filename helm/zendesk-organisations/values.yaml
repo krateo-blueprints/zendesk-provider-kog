@@ -31,7 +31,7 @@ organisations: []
 # The Zendesk instance and the PUBLIC OAuth client the organisations' tokens were authorized with.
 # Used only by organisations with tokenRotation: true.
 zendesk:
-  baseUrl: ""           # e.g. https://krateo.zendesk.com (no path)
+  baseUrl: ""           # e.g. https://example.zendesk.com (no path)
 
 # Token rotation by External Secrets Operator (needs ESO >= 2.x and its CRDs on the cluster), for each
 # organisation with tokenRotation: true. Per organisation it renders a Webhook generator calling
@@ -41,7 +41,7 @@ zendesk:
 # external-secrets.io/type=webhook, or ESO refuses to read it. The ExternalSecret merges into the
 # administrator's Secret and retains it on deletion: uninstalling never removes an authorization.
 # The lifetimes are REQUESTED on every refresh, and Zendesk grants them on the refresh_token grant
-# (measured on krateo.zendesk.com: 172800 s / 2592000 s requested, the same granted). The first
+# (measured on a Zendesk instance: 172800 s / 2592000 s requested, the same granted). The first
 # authorization_code grant requests none and gets Zendesk's 30-minute default; that pair is used only
 # until the first rotation. Do not lower these to 1800 on the strength of that first token.
 tokenRotation:

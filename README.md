@@ -77,8 +77,9 @@ Everything is `helm/zendesk-kog/values.yaml`, typed by
 - `restDefinitions.request.enabled`: emit the `ZendeskRequest` RestDefinition and its
   ConfigMap (off by default).
 - `restDefinitions.request.referenceFieldId`, `requestKind`, `ticketFormId`: the
-  Zendesk custom fields and ticket form requests are filed with. Defaults are the
-  fields and form on krateo.zendesk.com.
+  Zendesk custom fields and ticket form requests are filed with. The two field ids
+  belong to your instance and have no default; without them rendering fails.
+  `ticketFormId` is optional (`null` or `0` = the brand's default form).
 - `restDefinitions.request.subjectPrefix`, `listMaxPages`: subject prefix and the
   correlation walk's page cap.
 - `resourceGroup`: the generated API group.
