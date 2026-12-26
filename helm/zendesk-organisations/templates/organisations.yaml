@@ -12,18 +12,18 @@
 {{- range $i, $o := .Values.organisations }}
 {{- $where := printf "organisations[%d]" $i }}
 {{- if not (and $o.name (regexMatch $dns $o.name) (le (len $o.name) 63)) }}
-{{- fail (printf "%s.name %q must be a DNS-1123 label (lowercase letters, digits, '-', at most 63)" $where (toString $o.name)) }}
+{{- fail (printf "%s.name must be a DNS-1123 label (lowercase letters, digits, '-', at most 63)" $where) }}
 {{- end }}
 {{- if not (and $o.namespace (regexMatch $dns $o.namespace) (le (len $o.namespace) 63)) }}
-{{- fail (printf "%s.namespace %q must be a DNS-1123 label" $where (toString $o.namespace)) }}
+{{- fail (printf "%s.namespace must be a DNS-1123 label" $where) }}
 {{- end }}
 {{- $ref := $o.tokenSecretRef | default dict }}
 {{- if not $ref.name }}
-{{- fail (printf "%s.tokenSecretRef.name is required: the Secret, in namespace %s, holding the organisation's end-user Zendesk token" $where $o.namespace) }}
+{{- fail (printf "%s.tokenSecretRef.name is required: the Secret, in that organisation's namespace, holding the organisation's end-user Zendesk token" $where) }}
 {{- end }}
 {{- $key := printf "%s/%s" $o.namespace $o.name }}
 {{- if hasKey $seen $key }}
-{{- fail (printf "%s: organisation %s is listed twice" $where $key) }}
+{{- fail (printf "%s: this organisation is listed twice" $where) }}
 {{- end }}
 {{- $_ := set $seen $key true }}
 {{- if $o.createNamespace }}
@@ -87,7 +87,7 @@ spec:
 {{- $z := $.Values.zendesk | default dict }}
 {{- $tr := $.Values.tokenRotation | default dict }}
 {{- if not (and $z.baseUrl (regexMatch "^https://[^/?#]+$" $z.baseUrl)) }}
-{{- fail (printf "%s.tokenRotation needs zendesk.baseUrl, the instance URL with no path (e.g. https://example.zendesk.com), got %q" $where (toString $z.baseUrl)) }}
+{{- fail (printf "%s.tokenRotation needs zendesk.baseUrl, the instance URL with no path (e.g. https://example.zendesk.com)" $where) }}
 {{- end }}
 {{- if not (and $o.oauthClientId (regexMatch "^[A-Za-z0-9._-]+$" (toString $o.oauthClientId))) }}
 {{- fail (printf "%s.tokenRotation needs %s.oauthClientId: the identifier of the PUBLIC OAuth client this organisation's token was authorized with (one client per customer; a refresh must use that same client)" $where $where) }}
@@ -95,14 +95,14 @@ spec:
 {{- $access := int64 ($tr.accessTokenExpiresIn | default 172800) }}
 {{- $refresh := int64 ($tr.refreshTokenExpiresIn | default 2592000) }}
 {{- if or (lt $access 300) (gt $access 172800) }}
-{{- fail (printf "tokenRotation.accessTokenExpiresIn must be in [300, 172800] seconds (Zendesk's limits), got %d" $access) }}
+{{- fail "tokenRotation.accessTokenExpiresIn must be in [300, 172800] seconds (Zendesk's limits)" }}
 {{- end }}
 {{- if or (lt $refresh 604800) (gt $refresh 7776000) (lt $refresh $access) }}
-{{- fail (printf "tokenRotation.refreshTokenExpiresIn must be in [604800, 7776000] seconds and not shorter than accessTokenExpiresIn, got %d" $refresh) }}
+{{- fail "tokenRotation.refreshTokenExpiresIn must be in [604800, 7776000] seconds and not shorter than accessTokenExpiresIn" }}
 {{- end }}
 {{- $interval := toString ($tr.refreshInterval | default "24h") }}
 {{- if not (regexMatch "^[1-9][0-9]*(s|m|h)$" $interval) }}
-{{- fail (printf "tokenRotation.refreshInterval must be a whole number of s, m or h (e.g. 24h), got %q" $interval) }}
+{{- fail "tokenRotation.refreshInterval must be a whole number of s, m or h (e.g. 24h)" }}
 {{- end }}
 {{- $n := int64 (trimSuffix "s" (trimSuffix "m" (trimSuffix "h" $interval))) }}
 {{- $secs := $n }}
@@ -110,7 +110,7 @@ spec:
 {{- if hasSuffix "h" $interval }}{{ $secs = mul $n 3600 }}{{ end }}
 {{- /* Rotate well inside the access token's life: an ESO outage of one interval must not lapse it. */ -}}
 {{- if gt (mul $secs 2) $access }}
-{{- fail (printf "tokenRotation.refreshInterval %s is more than half of the %ds access token: one missed rotation would let it lapse" $interval $access) }}
+{{- fail "tokenRotation.refreshInterval is more than half of the access token's lifetime (tokenRotation.accessTokenExpiresIn): one missed rotation would let it lapse" }}
 {{- end }}
 {{- $tokenKey := $ref.key | default "access_token" }}
 ---

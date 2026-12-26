@@ -203,7 +203,7 @@ tests:
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
     asserts:
-      - failedTemplate: {errorPattern: "more than half of the 172800s access token"}
+      - failedTemplate: {errorPattern: "more than half of the access token's lifetime"}
 
   - it: a refresh lifetime shorter than the access lifetime is refused
     set:

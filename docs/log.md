@@ -26,6 +26,8 @@ ids the update is refused, and nothing changes:
 The ticket form is not checked: left unset, new requests use the brand's default form. Going back to an earlier
 version needs no step.
 
+Refusal messages of both charts no longer repeat the value they were given.
+
 ## 2026-12-21 — the chart declares the oasgen-provider it needs
 
 `krateo.io/requires-oasgen-provider: ">= 1.17.0"`. Until now only the documentation named versions, so nothing that

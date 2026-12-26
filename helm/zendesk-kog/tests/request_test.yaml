@@ -147,6 +147,13 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
 
+  - it: the refusal does not repeat the URL it was given
+    template: templates/rd-request.yaml
+    set:
+      zendesk.baseUrl: https://someone:not-a-password@example.zendesk.com/path
+    asserts:
+      - failedTemplate: {errorMessage: "restDefinitions.request.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://example.zendesk.com)"}
+
   - it: refuses a missing reference field
     template: templates/rd-request.yaml
     set:
