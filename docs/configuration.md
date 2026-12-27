@@ -160,7 +160,7 @@ kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.z
     | group_by(.) | .[] | "\(.[0]) \(length)"'
 ```
 - Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`, or the install stops at the missing kind.
-- **Upgrading from 0.5.1 or earlier:** 0.5.1 has no retention; it applies from the first release that contains it, and it is on by default (12 months). That release needs **Kyverno 1.16.0 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). The version is read from Kyverno's CRDs, not run. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops at the missing kind.
+- **Upgrading from 0.5.1 or earlier:** 0.5.1 has no retention; it applies from the first release that contains it, and it is on by default (12 months). That release needs **Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops at the missing kind.
 
 ## Group and logging
 
