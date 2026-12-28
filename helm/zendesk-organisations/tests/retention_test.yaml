@@ -72,9 +72,9 @@ tests:
         documentIndex: 0
       - lengthEqual: {path: spec.conditions, count: 4}
         documentIndex: 2
-      - matchRegex: {path: "spec.conditions[1].expression", pattern: "!resource.List\\('zendesk.ogen.krateo.io/v1alpha1', 'zendeskrequestconversations'"}
+      - matchRegex: {path: "spec.conditions[1].expression", pattern: "!dyn\\(resource.List\\('zendesk.ogen.krateo.io/v1alpha1', 'zendeskrequestconversations'"}
         documentIndex: 2
-      - matchRegex: {path: "spec.variables[0].expression", pattern: "resource.List\\('zendesk.ogen.krateo.io/v2', 'zendeskrequests', object.metadata.namespace\\)"}
+      - matchRegex: {path: "spec.variables[0].expression", pattern: "^dyn\\(resource.List\\('zendesk.ogen.krateo.io/v2', 'zendeskrequests', object.metadata.namespace\\).items\\).filter"}
         documentIndex: 3
       - matchRegex: {path: "spec.conditions[0].expression", pattern: "^variables.requests.size\\(\\) > 0 && variables.requests.all\\(r, .*r.status.status == 'closed'"}
         documentIndex: 3

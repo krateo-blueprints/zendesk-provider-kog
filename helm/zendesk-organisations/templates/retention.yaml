@@ -61,11 +61,12 @@
 {{- /* The request copy: closed past the period, and no copy of it left. */ -}}
 {{- $reqConditions := list (dict "name" "closed-past-the-period" "expression" (printf $closed "object" $period)) }}
 {{- range $c := $children }}
-{{- $reqConditions = append $reqConditions (dict "name" (printf "no-%s-left" $c.key) "expression" (printf "has(object.status.id) && !resource.List('%s/%s', '%s', object.metadata.namespace).items.exists(c, has(c.spec) && has(c.spec.request_id) && c.spec.request_id == object.status.id)" $group $ver $c.plural)) }}
+{{- $reqConditions = append $reqConditions (dict "name" (printf "no-%s-left" $c.key) "expression" (printf "has(object.status.id) && !dyn(resource.List('%s/%s', '%s', object.metadata.namespace).items).exists(c, has(c.spec) && has(c.spec.request_id) && c.spec.request_id == object.status.id)" $group $ver $c.plural)) }}
 {{- end }}
 {{- $kinds := list (dict "key" "request" "plural" "zendeskrequests" "version" $reqVer "conditions" $reqConditions) }}
 {{- /* Its copies: only when a request copy of that id exists, and every such one is closed past the period. */ -}}
-{{- $mine := printf "resource.List('%s/%s', 'zendeskrequests', object.metadata.namespace).items.filter(r, has(r.status) && has(r.status.id) && has(object.spec) && has(object.spec.request_id) && r.status.id == object.spec.request_id)" $group $reqVer }}
+{{- /* dyn(): Kyverno 1.19 types what resource.List returns as `any` and refuses to iterate it, so the whole policy would not compile. */ -}}
+{{- $mine := printf "dyn(resource.List('%s/%s', 'zendeskrequests', object.metadata.namespace).items).filter(r, has(r.status) && has(r.status.id) && has(object.spec) && has(object.spec.request_id) && r.status.id == object.spec.request_id)" $group $reqVer }}
 {{- range $c := $children }}
 {{- $kinds = append $kinds (dict "key" $c.key "plural" $c.plural "version" $ver "variables" (list (dict "name" "requests" "expression" $mine)) "conditions" (list (dict "name" "its-request-is-closed-past-the-period" "expression" (printf "variables.requests.size() > 0 && variables.requests.all(r, %s)" (printf $closed "r" $period))))) }}
 {{- end }}
