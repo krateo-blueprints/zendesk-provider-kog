@@ -14,8 +14,14 @@
   request copy waits until none of them is left, so a run can't leave them behind. A copy whose request copy is
   missing stays.
 
-  When something cannot be read, nothing is deleted: every condition first checks that the field exists, and an
-  expression that fails to evaluate (an unparseable time, a refused list) makes Kyverno skip the object.
+  When something cannot be read, nothing is deleted: every condition first checks that the field exists, and a time
+  that is not in the RFC 3339 form is "not past the period".
+
+  Kyverno 1.19: an error on any object (an expression that fails, a refused delete) stops the whole policy: after
+  ten quick retries it is not scheduled again until it is changed or the cleanup controller restarts. A refused
+  list is skipped, not an error.
+
+  resource.List takes no namespace here: in a namespaced policy it reads the policy's own namespace.
 
   "0" keeps copies for ever (nothing is rendered). The default is the top-level retention.afterClosed;
   an organisation can set its own in organisations[].retention.afterClosed.
@@ -52,23 +58,26 @@
 {{- fail (printf "organisation number %d: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
 {{- end }}
 {{- if ne $period "0" }}
+{{- /* A time timestamp() can read. Anything else must read as "not past the period": an expression error on one object
+    makes Kyverno 1.19 stop scheduling the whole policy. */ -}}
+{{- $time := "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$" }}
 {{- /* A request copy that is closed for longer than the period; `%s` is the object looked at. */ -}}
-{{- $closed := "has(%[1]s.status) && has(%[1]s.status.status) && %[1]s.status.status == 'closed' && has(%[1]s.status.updated_at) && %[1]s.status.updated_at != '' && time.now() - timestamp(%[1]s.status.updated_at) > duration('%[2]s')" }}
+{{- $closed := "has(%[1]s.status) && has(%[1]s.status.status) && %[1]s.status.status == 'closed' && has(%[1]s.status.updated_at) && %[1]s.status.updated_at.matches('%[3]s') && time.now() - timestamp(%[1]s.status.updated_at) > duration('%[2]s')" }}
 {{- $children := list }}
 {{- if $o.conversation }}{{ $children = append $children (dict "key" "conversation" "plural" "zendeskrequestconversations") }}{{ end }}
 {{- if $o.history }}{{ $children = append $children (dict "key" "history" "plural" "zendeskrequesthistories") }}{{ end }}
 {{- if $o.reply }}{{ $children = append $children (dict "key" "reply" "plural" "zendeskrequestreplies") }}{{ end }}
 {{- /* The request copy: closed past the period, and no copy of it left. */ -}}
-{{- $reqConditions := list (dict "name" "closed-past-the-period" "expression" (printf $closed "object" $period)) }}
+{{- $reqConditions := list (dict "name" "closed-past-the-period" "expression" (printf $closed "object" $period $time)) }}
 {{- range $c := $children }}
-{{- $reqConditions = append $reqConditions (dict "name" (printf "no-%s-left" $c.key) "expression" (printf "has(object.status.id) && !dyn(resource.List('%s/%s', '%s', object.metadata.namespace).items).exists(c, has(c.spec) && has(c.spec.request_id) && c.spec.request_id == object.status.id)" $group $ver $c.plural)) }}
+{{- $reqConditions = append $reqConditions (dict "name" (printf "no-%s-left" $c.key) "expression" (printf "has(object.status.id) && !dyn(resource.List('%s/%s', '%s').items).exists(c, has(c.spec) && has(c.spec.request_id) && c.spec.request_id == object.status.id)" $group $ver $c.plural)) }}
 {{- end }}
 {{- $kinds := list (dict "key" "request" "plural" "zendeskrequests" "version" $reqVer "conditions" $reqConditions) }}
 {{- /* Its copies: only when a request copy of that id exists, and every such one is closed past the period. */ -}}
 {{- /* dyn(): Kyverno 1.19 types what resource.List returns as `any` and refuses to iterate it, so the whole policy would not compile. */ -}}
-{{- $mine := printf "dyn(resource.List('%s/%s', 'zendeskrequests', object.metadata.namespace).items).filter(r, has(r.status) && has(r.status.id) && has(object.spec) && has(object.spec.request_id) && r.status.id == object.spec.request_id)" $group $reqVer }}
+{{- $mine := printf "dyn(resource.List('%s/%s', 'zendeskrequests').items).filter(r, has(r.status) && has(r.status.id) && has(object.spec) && has(object.spec.request_id) && r.status.id == object.spec.request_id)" $group $reqVer }}
 {{- range $c := $children }}
-{{- $kinds = append $kinds (dict "key" $c.key "plural" $c.plural "version" $ver "variables" (list (dict "name" "requests" "expression" $mine)) "conditions" (list (dict "name" "its-request-is-closed-past-the-period" "expression" (printf "variables.requests.size() > 0 && variables.requests.all(r, %s)" (printf $closed "r" $period))))) }}
+{{- $kinds = append $kinds (dict "key" $c.key "plural" $c.plural "version" $ver "variables" (list (dict "name" "requests" "expression" $mine)) "conditions" (list (dict "name" "its-request-is-closed-past-the-period" "expression" (printf "variables.requests.size() > 0 && variables.requests.all(r, %s)" (printf $closed "r" $period $time))))) }}
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
