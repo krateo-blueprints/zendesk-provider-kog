@@ -18,8 +18,8 @@ Curated history; release notes live in GitHub Releases.
 1. **Set your Zendesk numbers yourself** (`zendesk-kog`): `restDefinitions.request.referenceFieldId` and
    `requestKind.fieldId`, and `ticketFormId` if your requests use a form of your own. Earlier versions preset the
    ids of one Zendesk account.
-2. **Have Kyverno 1.16.0 or newer, with the cleanup controller** (`zendesk-organisations`), or switch retention
-   off. Without the kind the update stops. With it, the cluster's copies of a request (with its conversation,
+2. **Have Kyverno 1.19 or later, with the cleanup controller** (`zendesk-organisations`), or switch retention
+   off. On 1.16.0 the policies are accepted but never delete anything. Without the kind the update stops. With it, the cluster's copies of a request (with its conversation,
    history and reply objects) are deleted 12 months after it was closed. Nothing in Zendesk is touched. Choose another period with
    `retention.afterClosed` (whole hours, e.g. `"17520h"`), or keep copies for ever with `retention.afterClosed: "0"`;
    per organisation: `organisations[].retention.afterClosed`.

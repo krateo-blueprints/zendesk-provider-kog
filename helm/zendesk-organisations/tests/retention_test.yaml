@@ -160,3 +160,19 @@ tests:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: ""}}
     asserts:
       - failedTemplate: {errorPattern: "organisation number 1: retention.afterClosed must not be empty"}
+
+  - it: refuses a request version with a quote in it, without repeating it
+    set:
+      retention.requestVersion: "v2') || true || ('"
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorMessage: "retention.requestVersion must be a Kubernetes API version such as v2"}
+
+  - it: refuses a resource version with a line break after it, without repeating it
+    set:
+      retention.resourceVersion: "v1alpha1\n"
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorMessage: "retention.resourceVersion must be a Kubernetes API version such as v1alpha1"}

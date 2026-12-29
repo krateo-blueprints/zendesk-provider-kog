@@ -15,7 +15,9 @@
   missing stays.
 
   When something cannot be read, nothing is deleted: every condition first checks that the field exists, and a time
-  that is not in the RFC 3339 form is "not past the period".
+  that is not in the RFC 3339 form is "not past the period". That check is of the form only: a value that has the form
+  but is no real date, such as 2026-02-30T00:00:00Z, passes it, timestamp() then fails and the whole policy stops
+  (next paragraph). Zendesk does not send such a date.
 
   Kyverno 1.19: an error on any object (an expression that fails, including a refused resource.List inside it, or
   a refused delete) stops the whole policy: after ten quick retries it is not scheduled again until it is changed
@@ -45,6 +47,15 @@
 {{- $ctlNs := $ctl.namespace | default "kyverno" }}
 {{- $ver := $r.resourceVersion | default "v1alpha1" }}
 {{- $reqVer := $r.requestVersion | default "v2" }}
+{{- /* Both are written into CEL expressions as they are. Checked here and not in values.schema.json, whose message
+    would repeat the refused value. */ -}}
+{{- $version := "^v[1-9][0-9]*((alpha|beta)[1-9][0-9]*)?$" }}
+{{- if not (regexMatch $version (toString $ver)) }}
+{{- fail "retention.resourceVersion must be a Kubernetes API version such as v1alpha1" }}
+{{- end }}
+{{- if not (regexMatch $version (toString $reqVer)) }}
+{{- fail "retention.requestVersion must be a Kubernetes API version such as v2" }}
+{{- end }}
 {{- $group := .Values.resourceGroup }}
 {{- $n := 0 }}
 {{- range $o := .Values.organisations }}
