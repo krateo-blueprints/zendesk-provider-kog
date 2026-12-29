@@ -159,6 +159,13 @@ kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.z
     | map(select(.kind != "ZendeskRequest") | select("\(.metadata.namespace)/\(.spec.request_id)" as $k | $requests | index($k) | not) | .metadata.namespace)
     | group_by(.) | .[] | "\(.[0]) \(length)"'
 ```
+- **A clean-up that has stopped.** When a run of a policy ends in an error (a refused delete, a refused or failed read of the request copies from inside the other copies' conditions, an expression that fails), Kyverno 1.19.2 retries ten times within seconds and then does not run that policy again. Fixing the cause is not enough. The policy shows no condition for it; `status.lastExecutionTime` stops moving:
+
+```sh
+kubectl get namespaceddeletingpolicies.policies.kyverno.io -A -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,LAST_RUN:.status.lastExecutionTime
+```
+
+  When `LAST_RUN` is older than two periods of `retention.schedule`, read the reason (`kubectl -n kyverno logs deploy/kyverno-cleanup-controller`, lines with `Failed to process request`), remove the cause, then start it again: `kubectl -n kyverno rollout restart deploy/kyverno-cleanup-controller`. A change of the policy's `spec` starts it again too.
 - Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`, or the install stops at the missing kind.
 - **Upgrading from 0.5.1 or earlier:** 0.5.1 has no retention; it applies from the first release that contains it, and it is on by default (12 months). That release needs **Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops at the missing kind.
 

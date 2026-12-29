@@ -17,9 +17,9 @@
   When something cannot be read, nothing is deleted: every condition first checks that the field exists, and a time
   that is not in the RFC 3339 form is "not past the period".
 
-  Kyverno 1.19: an error on any object (an expression that fails, a refused delete) stops the whole policy: after
-  ten quick retries it is not scheduled again until it is changed or the cleanup controller restarts. A refused
-  list is skipped, not an error.
+  Kyverno 1.19: an error on any object (an expression that fails, including a refused resource.List inside it, or
+  a refused delete) stops the whole policy: after ten quick retries it is not scheduled again until it is changed
+  or the cleanup controller restarts. Only a refused list of the policy's own kind is skipped.
 
   resource.List takes no namespace here: in a namespaced policy it reads the policy's own namespace.
 
