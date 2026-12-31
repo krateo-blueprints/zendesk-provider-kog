@@ -50,7 +50,7 @@ tests:
       - equal: {path: metadata.name, value: zendesk-kog-list}
       - matchRegex: {path: 'data["list.yaml"]', pattern: "url: 'https://krateo.zendesk.com'|url: https://krateo.zendesk.com"}
 
-  - it: by default one page is read, the requests that changed last, without the pagination an older oasgen-provider refuses
+  - it: one page is read, the requests that changed last, and no pagination is declared
     set:
       restDefinitions.list.enabled: true
     template: templates/rd-list.yaml
@@ -60,23 +60,3 @@ tests:
       - equal:
           path: spec.resource.verbsDescription[0].queries
           value: [{name: per_page, value: "100"}, {name: sort_by, value: updated_at}, {name: sort_order, value: desc}]
-
-  - it: paginate true walks every page, bounded, reading the cursor and the end signal from the body
-    set:
-      restDefinitions.list.enabled: true
-      restDefinitions.list.paginate: true
-      restDefinitions.list.maxPages: 7
-    template: templates/rd-list.yaml
-    asserts:
-      - equal: {path: "spec.resource.verbsDescription[0].itemsPath", value: requests}
-      - equal: {path: "spec.resource.verbsDescription[0].queries", value: [{name: "page[size]", value: "100"}]}
-      - equal: {path: "spec.resource.verbsDescription[0].pagination.continuationToken.maxPages", value: 7}
-      - equal: {path: "spec.resource.verbsDescription[0].pagination.continuationToken.response", value: {tokenIn: body, tokenPath: meta.after_cursor, hasMorePath: meta.has_more}}
-
-  - it: maxPages out of range fails
-    set:
-      restDefinitions.list.enabled: true
-      restDefinitions.list.maxPages: 0
-    template: templates/rd-list.yaml
-    asserts:
-      - failedTemplate: {}

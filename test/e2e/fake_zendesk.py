@@ -73,7 +73,7 @@ Admin hooks (no auth, test only):
   oldest first unless sort_order=desc), with page[size] a cursor walk. For that list only:
   "list_mixed": <index> makes the request at that position belong to another organisation; "list_no_count": true leaves count out;
   "list_status": <code> refuses with that status (429 with Retry-After); "list_body": <any> answers 200 with that body;
-  "list_drop": true closes the connection without an answer; "list_fail_page": <n> answers 500 on that page of the cursor walk.
+  "list_drop": true closes the connection without an answer.
   GET  /_admin/log    -> list of recorded calls since the last reset
   GET  /_admin/comments -> every stored comment thread
   GET  /_admin/store  -> every stored request
@@ -128,7 +128,6 @@ def reset(cfg):
                   "force_cursor": bool(cfg.get("force_cursor")),
                   "list_mixed": cfg.get("list_mixed"), "list_no_count": bool(cfg.get("list_no_count")),
                   "list_status": cfg.get("list_status"), "list_body": cfg.get("list_body"), "list_drop": bool(cfg.get("list_drop")),
-                  "list_fail_page": cfg.get("list_fail_page"),
                   "lose_post_response": cfg.get("lose_post_response"),
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
@@ -286,8 +285,6 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, body)
         size = min(int(q["page[size]"][0]), 100)
         start = int(q.get("page[after]", ["c0"])[0][1:])
-        if STATE["list_fail_page"] == start // size + 1:
-            return self.send(500, {"error": "InternalError"})
         end = min(start + size, len(items))
         meta = {"has_more": end < len(items)}
         if end < len(items):

@@ -9,10 +9,6 @@
 {{- if or (lt $maxItems 1) (gt $maxItems 1000) }}
 {{- fail (printf "restDefinitions.list.maxItems must be in [1, 1000], got %d" $maxItems) }}
 {{- end }}
-{{- $maxPages := int64 ($c.maxPages | default 50) }}
-{{- if or (lt $maxPages 1) (gt $maxPages 1000) }}
-{{- fail (printf "restDefinitions.list.maxPages must be in [1, 1000], got %d" $maxPages) }}
-{{- end }}
 apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition
 metadata:
@@ -37,21 +33,6 @@ spec:
       - action: get
         method: GET
         path: /api/v2/organizations/{organization_id}/requests
-        {{- if $c.paginate }}
-        # Every page is read and the items are joined BEFORE the transform runs (oasgen-provider 1.25.0 or later: pagination on get). A
-        # walk that does not end well (a page unreadable, the bound reached) writes no new status: the previous list stays.
-        # Zendesk answers in cursor mode only when page[size] is sent. No order is asked for: the transform orders the whole walk.
-        queries:
-          - name: "page[size]"
-            value: "100"
-        itemsPath: requests
-        pagination:
-          type: continuationToken
-          continuationToken:
-            request: {tokenIn: query, tokenPath: "page[after]"}
-            response: {tokenIn: body, tokenPath: meta.after_cursor, hasMorePath: meta.has_more}
-            maxPages: {{ $maxPages }}
-        {{- else }}
         # ONE page, on every supported oasgen-provider: the 100 requests that changed last (Zendesk's own order is oldest first). In
         # this mode the answer says how many there are (count) and whether more follow (next_page), so status.total and
         # status.truncated stay true to the service desk when it holds more than one page.
@@ -62,7 +43,6 @@ spec:
             value: updated_at
           - name: sort_order
             value: desc
-        {{- end }}
         # Zendesk's {"requests": [...]} -> the RequestList the OAS declares: an ALLOWLIST of the fields a list needs (no description,
         # comment, requester or collaborator), unresolved first and then the most recently updated (equal times: lower id first), cut
         # at maxItems. The list mirrors the service desk: what is deleted there disappears at the next read. The program is

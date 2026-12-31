@@ -606,7 +606,7 @@ class ListCase:
 
 
 def list_case(name):
-    """ZendeskRequestOverview as installed by default: one page, the requests that changed last, and honest numbers."""
+    """ZendeskRequestOverview: one page, the requests that changed last, and honest numbers."""
     t = ListCase(name)
     (o, st, c), ok = t.read((3, 3, False, 3), fill=3)
     t.checks["3 requests: all listed"] = ok
@@ -693,26 +693,6 @@ def list_case(name):
     return t.done()
 
 
-def list_pages_case(name):
-    """restDefinitions.list.paginate true (oasgen-provider 1.25.0 or later): every page is read before the list is written."""
-    t = ListCase(name)
-    (o, st, c), ok = t.read((120, 120, False, 120), fill=120)
-    t.checks["120 requests on two pages: all listed, not truncated"] = ok
-    (o, st, c), ok = t.read((200, 250, True, 200), fill=250)
-    t.checks["250 requests: cut at maxItems, total 250, truncated"] = ok
-    t.checks["three pages read"] = {"-", "c100", "c200"} == {e["query"].get("page[after]", ["-"])[0] for e in t.calls()}
-    solved = [i["status"] == "solved" for i in st.get("items") or []]
-    t.checks["unresolved first, over the whole walk"] = len(solved) == 200 and not any(solved)
-    t.unchanged("250 requests")
-    t.refused("the second page fails", "PaginationPageUnreadable", fill=250, list_fail_page=2)
-    t.refused("another organisation on the second page", "OrganizationNotVerified", fill=250, list_mixed=150)
-    t.refused("more pages than maxPages", "PaginationIncompleteAtMaxPages", fill=450)
-    (o, st, c), ok = t.read((3, 3, False, 3), fill=3)
-    t.checks["recovers by itself"] = ok
-    t.checks["only GET"] = all(e["method"] == "GET" for e in t.calls())
-    return t.done()
-
-
 def history_case(name):
     """A ZendeskRequestHistory mirrors a request's status and timestamps into status, read as the end user. Another
     user's request answers 404: its CR is not Ready and carries nothing (the own-request CR is the positive control)."""
@@ -772,8 +752,8 @@ if __name__ == "__main__":
                 admin("GET", "/healthz"); break
             except Exception:
                 time.sleep(0.5)
-        # The list cases need restDefinitions.list.enabled, so they are not part of "all": ci.sh runs them by name.
-        special = {**SPECIAL, "list": list_case, "list-pages": list_pages_case}
+        # The list case needs restDefinitions.list.enabled, so it is not part of "all": ci.sh runs it by name.
+        special = {**SPECIAL, "list": list_case}
         ok = [special[n](n) if n in special else run(n) for n in names]
     finally:
         pf.terminate()

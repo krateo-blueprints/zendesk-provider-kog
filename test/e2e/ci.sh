@@ -145,17 +145,6 @@ organisations:
 YAML
 helm upgrade --install zendesk-organisations "$W/zo" -n krateo-system -f "$W/organisations.yaml" || fail "helm install zendesk-organisations"
 python3 -I test/e2e/cases.py list || { echo "::error::list case failed"; rc=1; }
-
-# LIST_PAGES_OAS=X.Y.Z (1.25.0 or later): also read every page, on that oasgen-provider. Not part of the default run,
-# which stays on the version the chart declares.
-if [ -n "${LIST_PAGES_OAS:-}" ]; then
-  echo "== list-pages case, oasgen-provider $LIST_PAGES_OAS"
-  helm upgrade --install oasgen-crds "$OCI/oasgen-provider-crds" --version "$LIST_PAGES_OAS" -n krateo-system --wait --timeout 3m || fail "oasgen CRDs $LIST_PAGES_OAS"
-  helm upgrade --install oasgen "$OCI/oasgen-provider" --version "$LIST_PAGES_OAS" -n krateo-system \
-    --set-string "rdc.env.REST_CONTROLLER_RESYNC_INTERVAL=${RESYNC_SECONDS}s" --wait --timeout 5m || fail "oasgen-provider $LIST_PAGES_OAS"
-  list_install --set restDefinitions.list.paginate=true --set restDefinitions.list.maxPages=4
-  python3 -I test/e2e/cases.py list-pages || { echo "::error::list-pages case failed"; rc=1; }
-fi
 helm uninstall zendesk-organisations -n krateo-system --wait --timeout 3m || fail "helm uninstall zendesk-organisations"
 [ -z "$(K get zendeskrequestoverviews.zendesk.ogen.krateo.io -A -o name)" ] || fail "a list object is left after the uninstall"
 

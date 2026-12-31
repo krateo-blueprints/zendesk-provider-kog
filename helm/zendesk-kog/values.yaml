@@ -87,14 +87,9 @@ restDefinitions:
   list:
     enabled: false
     kind: ZendeskRequestOverview
-    # The most requests kept in status, in [1, 1000]. Unresolved ones come first, then the most recently updated.
+    # The most requests kept in status, in [1, 1000]. Unresolved ones come first, then the most recently updated. One page is
+    # read, the 100 requests that changed last; status.total says how many there are.
     maxItems: 200
-    # false: one page, the 100 requests that changed last; status.total says how many there are. Works with every supported
-    # oasgen-provider. true: every page is read before the list is written; needs oasgen-provider 1.25.0 or later, an older one
-    # refuses the definition.
-    paginate: false
-    # The most pages (of 100) one read may walk when paginate is true, in [1, 1000]. Reaching it is an error, never a short list.
-    maxPages: 50
 
   # Fire-once kind: one CR sends one public comment (and optionally solves the request) as the end user.
   # Off by default. Needs its own ZendeskRequestReplyConfiguration per organisation (zendesk-organisations,

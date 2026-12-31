@@ -52,9 +52,7 @@ With all `false`, which is the default, the chart renders exactly what it did be
 | `restDefinitions.history.kind` | `ZendeskRequestHistory` | generated Kind. |
 | `restDefinitions.list.enabled` | `false` | emit the `ZendeskRequestOverview` `RestDefinition` and its ConfigMap: ONE read-only object per organisation that mirrors the organisation's requests, as its support contact may see them ([api](./api.md#zendeskrequestoverview-zendeskogenkrateioiov1alpha1)). Needs `zendesk.baseUrl`. |
 | `restDefinitions.list.kind` | `ZendeskRequestOverview` | generated Kind. |
-| `restDefinitions.list.maxItems` | `200` | the most requests kept in status, in `[1, 1000]`; unresolved first, then the most recently updated. Without `paginate` at most 100 are read. |
-| `restDefinitions.list.paginate` | `false` | `false`: one page, the 100 requests that changed last; `status.total` says how many the service desk holds. Works with every supported oasgen-provider. `true`: every page is read before the list is written; needs oasgen-provider **1.25.0 or later**, an older one refuses the definition. |
-| `restDefinitions.list.maxPages` | `50` | with `paginate`: the most pages (of 100) one read may walk, in `[1, 1000]`. Reaching it writes no new status (`PaginationIncompleteAtMaxPages`), never a short list. |
+| `restDefinitions.list.maxItems` | `200` | the most requests kept in status, in `[1, 1000]`; unresolved first, then the most recently updated. One page is read, the 100 requests that changed last, so at most 100 are listed; `status.total` says how many the service desk holds. |
 | `restDefinitions.reply.enabled` | `false` | emit the `ZendeskRequestReply` `RestDefinition` and its ConfigMap: a fire-once dispatch that adds one public comment as the end user. Needs `zendesk.baseUrl`. |
 | `restDefinitions.reply.kind` | `ZendeskRequestReply` | generated Kind. |
 | `restDefinitions.reply.listMaxPages` | `5` | pages (100 comments each, newest first) the correlation walk reads to find a reply's reference, in `[1, 1000]`. Reaching it is an error, never "not found". |

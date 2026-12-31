@@ -177,10 +177,6 @@ def main():
     check("declaration: one page, the requests that changed last (Zendesk's own order is oldest first), and no pagination",
           {q["name"]: q["value"] for q in verbs[0]["queries"]} == {"per_page": "100", "sort_by": "updated_at", "sort_order": "desc"}
           and "pagination" not in verbs[0], verbs[0])
-    walked = base.render("restDefinitions.list.enabled=true", "restDefinitions.list.paginate=true")["t-list"]["spec"]["resource"]["verbsDescription"][0]
-    check("declaration: with paginate the walk is in cursor mode, asks for no order, and runs the same program",
-          [q["name"] for q in walked["queries"]] == ["page[size]"] and walked["itemsPath"] == "requests" and "pagination" in walked
-          and walked["responseTransform"]["inline"] == prog, walked.get("queries"))
     print(f"{sum(base.RESULTS)}/{len(base.RESULTS)} checks passed")
     return 0 if all(base.RESULTS) else 1
 

@@ -316,12 +316,12 @@ status:
 
 No description, comment, requester, collaborator, address, channel or form is kept.
 
-**What is read.** `GET /api/v2/organizations/{organization_id}/requests`. By default ONE page: `per_page=100`,
+**What is read.** `GET /api/v2/organizations/{organization_id}/requests`. ONE page: `per_page=100`,
 `sort_by=updated_at`, `sort_order=desc`, so the 100 requests that changed last (without an order Zendesk sends the oldest
 first). `total` is Zendesk's `count`; `truncated` is true when Zendesk names a next page, or holds more than are kept.
-With `restDefinitions.list.paginate: true` (oasgen-provider 1.25.0 or later) every page is read, in cursor mode, before the
-list is written. In both cases unresolved requests come first, then the most recently updated, equal times by id, and the
-list is cut at `restDefinitions.list.maxItems` (200).
+Unresolved requests come first, then the most recently updated, equal times by id, and the list is cut at
+`restDefinitions.list.maxItems` (200). With more than 100 requests, an unresolved one that has not changed for a long time can
+be missing from the list; `total` and `truncated` say that there are more.
 
 **What the contact may see** is a setting in Zendesk, not of this kind: see the support contact's access in
 [usage](./usage.md#prerequisites). Zendesk answers for the brand in the address only.
