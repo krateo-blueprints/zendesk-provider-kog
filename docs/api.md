@@ -283,6 +283,62 @@ What an end-user token can read, from Zendesk's published reference:
 - The time to the first agent reply is not in this kind: it is not on the request. It is the `created_at`
   of the first comment whose `author_role` is `other` in a `ZendeskRequestConversation` of the same request.
 
+
+### `ZendeskRequestOverview` (`zendesk.ogen.krateo.io/v1alpha1`)
+
+`restDefinitions.list.enabled`. ONE CR per organisation; its status mirrors the organisation's requests as its support
+contact may see them, whatever channel they came in by. Read-only: one `get` verb, nothing is written to Zendesk.
+
+```yaml
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: ZendeskRequestOverview
+metadata: {name: all-requests, namespace: tenant-example}
+spec:
+  configurationRef: {name: example, namespace: tenant-example}   # a ZendeskRequestOverviewConfiguration
+  organization_id: 7001                                          # the path parameter
+status:
+  count: 2            # requests in items
+  total: 2            # requests the service desk holds; null: more than were read, number not given
+  truncated: false    # true: the service desk holds more than items
+  items:
+    - {id: "1042", subject: "Volume stuck", status: open, priority: high, createdAt: "2026-12-12T08:01:10Z", updatedAt: "2026-12-12T10:44:31Z", fromPortal: false}
+    - {id: "1051", subject: "More quota", status: solved, priority: null, createdAt: "2026-12-10T09:00:00Z", updatedAt: "2026-12-11T09:30:00Z", fromPortal: true, reference: "zr-1765357200"}
+```
+
+| Field of an item | Why it is kept |
+|---|---|
+| `id` | names the request to a person, and links it to a `ZendeskRequest` with the same `status.id` |
+| `subject` | tells a person which request it is |
+| `status`, `priority` | shown, filtered and counted |
+| `createdAt`, `updatedAt` | shown, sorted by, and counted per period |
+| `fromPortal` | whether it was filed from a portal (it carries the "Krateo reference") |
+| `reference` | optional: that reference, so a row and its own `ZendeskRequest` (`spec.krateo_reference`) are known to be one request, also before the `ZendeskRequest` has its `status.id`. Only a value that matches `^[A-Za-z0-9._-]{1,128}$`; any other is left out as a whole, and `fromPortal` stays true |
+
+No description, comment, requester, collaborator, address, channel or form is kept.
+
+**What is read.** `GET /api/v2/organizations/{organization_id}/requests`. ONE page: `per_page=100`,
+`sort_by=updated_at`, `sort_order=desc`, so the 100 requests that changed last (without an order Zendesk sends the oldest
+first). `total` is Zendesk's `count`; `truncated` is true when Zendesk names a next page, or holds more than are kept.
+Unresolved requests come first, then the most recently updated, equal times by id, and the list is cut at
+`restDefinitions.list.maxItems` (200). With more than 100 requests, an unresolved one that has not changed for a long time can
+be missing from the list; `total` and `truncated` say that there are more.
+
+**What the contact may see** is a setting in Zendesk, not of this kind: see the support contact's access in
+[usage](./usage.md#prerequisites). Zendesk answers for the brand in the address only.
+
+**Who reads it**: only the groups in `organisations[].listReaderGroups`. `requesterGroups` has no rule on this kind.
+
+**When there is no good answer** the previous list stays and the CR is not Ready; it never turns into an empty list:
+- the call is refused, fails or gets no answer. The organisation number is in the path, so Zendesk itself refuses a
+  login of another organisation (403);
+- `UnexpectedAnswer`: the answer holds no list of requests. Only an array, even an empty one, is a list;
+- `OrganizationNotVerified`: the requests carry more than one organisation number, or one has none.
+
+A CR that was never read has no `items` at all, which is not the same as `items: []`.
+
+The list mirrors the service desk: what is deleted there disappears at the next read. The same answer gives the same
+status byte for byte, so a read that changes nothing writes nothing, and the status carries no time of reading.
+
 ### `ZendeskRequestReply` (`zendesk.ogen.krateo.io/v1alpha1`)
 
 `restDefinitions.reply.enabled`. One CR sends one public comment, optionally marking the request solved.

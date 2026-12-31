@@ -1,0 +1,62 @@
+suite: zendesk-kog list kind (all requests of an organisation's support contact)
+templates:
+  - templates/rd-list.yaml
+  - templates/configmaps-list.yaml
+release:
+  name: zendesk-kog
+  namespace: krateo-system
+set:
+  zendesk.baseUrl: https://krateo.zendesk.com
+tests:
+  - it: renders nothing by default, so existing installs render byte-identically
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: enabled, the RestDefinition is a read-only get on the address that names the organisation
+    set:
+      restDefinitions.list.enabled: true
+    template: templates/rd-list.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-list}
+      - equal: {path: spec.oasPath, value: configmap://krateo-system/zendesk-kog-list/list.yaml}
+      - equal: {path: spec.resource.kind, value: ZendeskRequestOverview}
+      - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
+      - equal: {path: "spec.resource.verbsDescription[0].action", value: get}
+      - equal: {path: "spec.resource.verbsDescription[0].path", value: "/api/v2/organizations/{organization_id}/requests"}
+      - equal: {path: spec.resource.additionalStatusFields, value: [items, count, total, truncated]}
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: "(^|[^A-Za-z0-9_$.])(now|input|inputs|env|localtime)([^A-Za-z0-9_]|$)|\\$ENV"}
+
+  - it: the size of the list is bounded
+    set:
+      restDefinitions.list.enabled: true
+      restDefinitions.list.maxItems: 1001
+    template: templates/rd-list.yaml
+    asserts:
+      - failedTemplate: {}
+
+  - it: needs the instance address
+    set:
+      restDefinitions.list.enabled: true
+      zendesk.baseUrl: ""
+    template: templates/rd-list.yaml
+    asserts:
+      - failedTemplate: {}
+
+  - it: the ConfigMap carries the OAS asset with the instance address
+    set:
+      restDefinitions.list.enabled: true
+    template: templates/configmaps-list.yaml
+    asserts:
+      - equal: {path: metadata.name, value: zendesk-kog-list}
+      - matchRegex: {path: 'data["list.yaml"]', pattern: "url: 'https://krateo.zendesk.com'|url: https://krateo.zendesk.com"}
+
+  - it: one page is read, the requests that changed last, and no pagination is declared
+    set:
+      restDefinitions.list.enabled: true
+    template: templates/rd-list.yaml
+    asserts:
+      - notExists: {path: "spec.resource.verbsDescription[0].pagination"}
+      - notExists: {path: "spec.resource.verbsDescription[0].itemsPath"}
+      - equal:
+          path: spec.resource.verbsDescription[0].queries
+          value: [{name: per_page, value: "100"}, {name: sort_by, value: updated_at}, {name: sort_order, value: desc}]

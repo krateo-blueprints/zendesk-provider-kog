@@ -68,18 +68,26 @@ Admin hooks (no auth, test only):
   "foreign": [<request id>, ...] marks requests as filed by ANOTHER user (Show Request answers 404 for the
   token's user); "overrides": {"<request id>": {"status": ..., "created_at": ..., "updated_at": ...}} sets
   those fields of a seeded request.
+  GET /api/v2/organizations/7001/requests is the organisation's list (every 5th request solved, request n changed n minutes
+  after the first, requesters differ); any other number is 403. Without page[size] it is one page by offset (count, next_page,
+  oldest first unless sort_order=desc), with page[size] a cursor walk. For that list only:
+  "list_mixed": <index> makes the request at that position belong to another organisation; "list_no_count": true leaves count out;
+  "list_status": <code> refuses with that status (429 with Retry-After); "list_body": <any> answers 200 with that body;
+  "list_drop": true closes the connection without an answer.
   GET  /_admin/log    -> list of recorded calls since the last reset
   GET  /_admin/comments -> every stored comment thread
   GET  /_admin/store  -> every stored request
 """
 import time, json, socket, sys, threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import re
 COMMENTS_PATH = re.compile(r"^/api/v2/requests/([0-9]+)/comments$")
 REQUEST_PATH = re.compile(r"^/api/v2/requests/([0-9]+)$")
+ORG_LIST_PATH = re.compile(r"^/api/v2/organizations/([0-9]+)/requests$")
+ORG = 7001   # the made-up organisation of the token's user
 LOCK = threading.Lock()
 STATE = {}
 
@@ -118,6 +126,8 @@ def reset(cfg):
                   "final": cfg.get("final", "absent"), "foreign": {int(x) for x in (cfg.get("foreign") or [])},
                   "contradict_at_page": cfg.get("contradict_at_page"),
                   "force_cursor": bool(cfg.get("force_cursor")),
+                  "list_mixed": cfg.get("list_mixed"), "list_no_count": bool(cfg.get("list_no_count")),
+                  "list_status": cfg.get("list_status"), "list_body": cfg.get("list_body"), "list_drop": bool(cfg.get("list_drop")),
                   "lose_post_response": cfg.get("lose_post_response"),
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
@@ -164,11 +174,13 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, code, obj):
+    def send(self, code, obj, headers=None):
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b)))
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(b)
 
@@ -235,6 +247,50 @@ class H(BaseHTTPRequestHandler):
             return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
         return self.send(200, {"request": item})
 
+    def list_organization(self, org):
+        """GET /api/v2/organizations/{id}/requests: by offset or by cursor; another organisation is refused with 403."""
+        u, bearer = self.record()
+        if STATE["list_drop"]:
+            self.close_connection = True
+            self.connection.shutdown(socket.SHUT_RDWR)
+            return
+        if not accept_ok(self.headers.get("Accept")):
+            return self.send(415, {"error": "Unsupported Media Type"})
+        if not bearer:
+            return self.send(401, {"error": "Couldn't authenticate you"})
+        if org != ORG:
+            return self.send(403, {"error": "Forbidden", "description": "You do not have access to this organization."})
+        if STATE["list_status"]:
+            return self.send(int(STATE["list_status"]), {"error": "Refused", "description": "made-up refusal"},
+                             {"Retry-After": "5"} if int(STATE["list_status"]) == 429 else None)
+        if STATE["list_body"] is not None:
+            return self.send(200, STATE["list_body"])
+        q = parse_qs(u.query)
+        mixed = STATE.get("list_mixed")   # position of the one request that belongs to another organisation
+        first = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        items = [dict(r, organization_id=ORG + 1 if n == mixed else ORG, status="solved" if n % 5 == 0 else "open",
+                      created_at="2026-11-01T00:00:00Z", updated_at=(first + timedelta(minutes=n)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      subject=f"{r['subject']} subject-marker-q7", recipient="address-marker-q7@example.com",
+                      requester_id=777 + n % 2)
+                 for n, r in enumerate(STATE["items"])]
+        if "page[size]" not in q:
+            size, page = min(int(q.get("per_page", ["100"])[0]), 100), int(q.get("page", ["1"])[0])
+            if q.get("sort_order", ["asc"])[0] == "desc":
+                items.reverse()
+            more = page * size < len(items)
+            body = {"requests": items[(page - 1) * size: page * size], "count": len(items), "previous_page": None,
+                    "next_page": f"https://fake.zendesk.test/api/v2/organizations/{org}/requests.json?page={page + 1}" if more else None}
+            if STATE["list_no_count"]:
+                del body["count"]
+            return self.send(200, body)
+        size = min(int(q["page[size]"][0]), 100)
+        start = int(q.get("page[after]", ["c0"])[0][1:])
+        end = min(start + size, len(items))
+        meta = {"has_more": end < len(items)}
+        if end < len(items):
+            meta["after_cursor"] = f"c{end}"
+        return self.send(200, {"requests": items[start:end], "meta": meta, "links": {}})
+
     def do_PUT(self):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
@@ -277,6 +333,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": True})
             if u.path == "/_admin/comments":
                 return self.send(200, STATE["comments"])
+            m = ORG_LIST_PATH.match(u.path)
+            if m:
+                return self.list_organization(int(m.group(1)))
             m = COMMENTS_PATH.match(u.path)
             if m:
                 return self.list_comments(int(m.group(1)))
