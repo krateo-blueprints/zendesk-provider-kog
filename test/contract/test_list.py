@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline contract test for the ZendeskRequestList kind and for every jq program of the chart. Fake values only.
+"""Offline contract test for the ZendeskRequestOverview kind and for every jq program of the chart. Fake values only.
 
 No cluster. It renders the chart with every kind enabled, takes the programs exactly as the RestDefinitions
 carry them and runs them with jq. What it proves is the DECLARATION: the address, the read-only verb, the

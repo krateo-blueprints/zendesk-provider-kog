@@ -60,3 +60,5 @@ jobs:
         run: python3 -I test/contract/test_history.py
       - name: offline contract test of the list kind and of every jq program (no cluster)
         run: python3 -I test/contract/test_list.py
+      - name: no name of the generated kinds appears twice, list kinds counted (no cluster)
+        run: python3 -I test/contract/test_names.py

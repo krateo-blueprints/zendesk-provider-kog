@@ -327,14 +327,14 @@ tests:
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, requesterGroups: [people], listReaderGroups: [admins], list: true, organizationId: 7001, displayName: Example Org}
     asserts:
-      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestListConfiguration, name: krateo, namespace: zendesk-krateo}
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestOverviewConfiguration, name: krateo, namespace: zendesk-krateo}
         documentIndex: 1
-      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestList, name: all-requests, namespace: zendesk-krateo}
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: ZendeskRequestOverview, name: all-requests, namespace: zendesk-krateo}
         documentIndex: 2
       - equal: {path: spec.organization_id, value: 7001}
-        documentSelector: {path: kind, value: ZendeskRequestList}
+        documentSelector: {path: kind, value: ZendeskRequestOverview}
       - equal: {path: 'metadata.annotations["zendesk.krateo.io/organization"]', value: Example Org}
-        documentSelector: {path: kind, value: ZendeskRequestList}
+        documentSelector: {path: kind, value: ZendeskRequestOverview}
       - equal:
           path: rules
           value:
@@ -344,8 +344,8 @@ tests:
       - equal:
           path: rules
           value:
-            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestlistconfigurations], verbs: [get, list]}
-            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestlists], verbs: [get, list, watch]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestoverviewconfigurations], verbs: [get, list]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestoverviews], verbs: [get, list, watch]}
         documentIndex: 3
       - equal:
           path: subjects
@@ -368,7 +368,7 @@ tests:
     asserts:
       - notContains:
           path: rules
-          content: {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestlists], verbs: [get, list, watch]}
+          content: {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestoverviews], verbs: [get, list, watch]}
         documentIndex: 5
       - isKind: {of: Role}
         documentIndex: 5

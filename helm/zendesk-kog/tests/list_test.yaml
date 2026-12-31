@@ -19,7 +19,7 @@ tests:
     asserts:
       - equal: {path: metadata.name, value: zendesk-kog-list}
       - equal: {path: spec.oasPath, value: configmap://krateo-system/zendesk-kog-list/list.yaml}
-      - equal: {path: spec.resource.kind, value: ZendeskRequestList}
+      - equal: {path: spec.resource.kind, value: ZendeskRequestOverview}
       - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
       - equal: {path: "spec.resource.verbsDescription[0].action", value: get}
       - equal: {path: "spec.resource.verbsDescription[0].path", value: "/api/v2/organizations/{organization_id}/requests"}

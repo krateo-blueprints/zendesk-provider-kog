@@ -62,7 +62,7 @@ spec:
   `<Kind>Configuration` of the kind it serves, so each needs a Configuration of its own. They name the
   SAME Secret as the organisation's ZendeskRequestConfiguration: one end-user token, no new credential.
 */ -}}
-{{- range $flag, $kind := dict "conversation" "ZendeskRequestConversationConfiguration" "reply" "ZendeskRequestReplyConfiguration" "history" "ZendeskRequestHistoryConfiguration" "list" "ZendeskRequestListConfiguration" }}
+{{- range $flag, $kind := dict "conversation" "ZendeskRequestConversationConfiguration" "reply" "ZendeskRequestReplyConfiguration" "history" "ZendeskRequestHistoryConfiguration" "list" "ZendeskRequestOverviewConfiguration" }}
 {{- if get $o $flag }}
 ---
 apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
@@ -96,7 +96,7 @@ spec:
 {{- end }}
 ---
 apiVersion: {{ $.Values.resourceGroup }}/{{ $.Values.configurationVersion }}
-kind: ZendeskRequestList
+kind: ZendeskRequestOverview
 metadata:
   name: all-requests
   namespace: {{ $o.namespace }}
@@ -121,13 +121,13 @@ metadata:
     app.kubernetes.io/managed-by: {{ $.Release.Service }}
     app.kubernetes.io/instance: {{ $.Release.Name }}
 rules:
-  # ZendeskRequestList: ONE read-only CR per organisation. Only the administrators of the customer's platform read it:
+  # ZendeskRequestOverview: ONE read-only CR per organisation. Only the administrators of the customer's platform read it:
   # it also holds requests that the support contact sent by mail. Nobody creates, edits or deletes it by hand.
   - apiGroups: [{{ $.Values.resourceGroup | quote }}]
-    resources: [zendeskrequestlistconfigurations]
+    resources: [zendeskrequestoverviewconfigurations]
     verbs: [get, list]
   - apiGroups: [{{ $.Values.resourceGroup | quote }}]
-    resources: [zendeskrequestlists]
+    resources: [zendeskrequestoverviews]
     verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

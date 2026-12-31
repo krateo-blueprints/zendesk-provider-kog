@@ -546,7 +546,7 @@ class ListCase:
         self.resync = float(os.environ.get("RESYNC_SECONDS", "120"))
 
     def get(self, obj="all-requests"):
-        o = json.loads(k("-n", LIST_NS, "get", f"zendeskrequestlists.{GROUP}", obj, "-o", "json"))
+        o = json.loads(k("-n", LIST_NS, "get", f"zendeskrequestoverviews.{GROUP}", obj, "-o", "json"))
         st = o.get("status") or {}
         return o, st, {c["type"]: c for c in st.get("conditions", [])}
 
@@ -593,7 +593,7 @@ class ListCase:
         self.checks[f"{key}: read again, nothing written"] = len(self.calls()) > n and self.get()[0]["metadata"]["resourceVersion"] == version
 
     def make(self, obj, org):
-        k("apply", "-f", "-", inp=json.dumps({"apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestList",
+        k("apply", "-f", "-", inp=json.dumps({"apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestOverview",
             "metadata": {"name": obj, "namespace": LIST_NS},
             "spec": {"configurationRef": {"name": "example", "namespace": LIST_NS}, "organization_id": org}}))
 
@@ -606,7 +606,7 @@ class ListCase:
 
 
 def list_case(name):
-    """ZendeskRequestList as installed by default: one page, the requests that changed last, and honest numbers."""
+    """ZendeskRequestOverview as installed by default: one page, the requests that changed last, and honest numbers."""
     t = ListCase(name)
     (o, st, c), ok = t.read((3, 3, False, 3), fill=3)
     t.checks["3 requests: all listed"] = ok
@@ -632,7 +632,7 @@ def list_case(name):
     def person(group, *args):
         return subprocess.run(["kubectl", "--kubeconfig", KC, "--context", CTX, "-n", LIST_NS, "--as=somebody", f"--as-group={group}",
                                "--as-group=system:authenticated", *args], capture_output=True, text=True)
-    plural = f"zendeskrequestlists.{GROUP}"
+    plural = f"zendeskrequestoverviews.{GROUP}"
     r = person("desk-admins", "get", plural, "all-requests", "-o", "name")
     t.checks["rights: a reader group reads the list (control)"] = r.returncode == 0 and "all-requests" in r.stdout
     for group in ("desk-people", "nobody-in-particular"):
@@ -677,7 +677,7 @@ def list_case(name):
     t.checks["marks: no address or requester in the object"] = ADDRESS_MARK not in whole and "requester" not in json.dumps(o.get("status"))
     t.checks["marks: no subject or address in events or logs"] = not any(m in x for m in (SUBJECT_MARK, ADDRESS_MARK) for x in (events, logs))
     k("create", "-f", "-", inp=json.dumps({"apiVersion": "v1", "kind": "Event", "metadata": {"name": "planted-mark", "namespace": LIST_NS},
-        "involvedObject": {"kind": "ZendeskRequestList", "namespace": LIST_NS, "name": "all-requests"}, "type": "Normal", "reason": "Planted", "message": SUBJECT_MARK}))
+        "involvedObject": {"kind": "ZendeskRequestOverview", "namespace": LIST_NS, "name": "all-requests"}, "type": "Normal", "reason": "Planted", "message": SUBJECT_MARK}))
     t.checks["marks: a planted event is found by the same search"] = SUBJECT_MARK in places()[0]
     k("-n", LIST_NS, "delete", "event", "planted-mark", check=False)
     return t.done()

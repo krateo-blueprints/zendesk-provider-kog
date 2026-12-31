@@ -8,7 +8,7 @@ info:
     user's OAuth access token (scope requests:read), so the list holds only what that user may read. The
     organisation number is in the PATH, so the service itself filters by it: a login of another
     organisation is refused instead of answered with foreign requests.
-    This resource is read-only: there is no create, update or delete, so a ZendeskRequestList CR
+    This resource is read-only: there is no create, update or delete, so a ZendeskRequestOverview CR
     mirrors the list into status.
 
     RequestList is the response AFTER the get verb's responseTransform, which keeps an allowlist of

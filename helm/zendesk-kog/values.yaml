@@ -82,11 +82,11 @@ restDefinitions:
 
   # Read-only kind: ONE CR per organisation, whose status mirrors the list of the requests of the organisation's
   # support contact (the token user), whatever channel they came in by. Off by default. Needs a
-  # ZendeskRequestListConfiguration per organisation (zendesk-organisations, organisations[].list: true).
+  # ZendeskRequestOverviewConfiguration per organisation (zendesk-organisations, organisations[].list: true).
   # See templates/rd-list.yaml.
   list:
     enabled: false
-    kind: ZendeskRequestList
+    kind: ZendeskRequestOverview
     # The most requests kept in status, in [1, 1000]. Unresolved ones come first, then the most recently updated.
     maxItems: 200
     # false: one page, the 100 requests that changed last; status.total says how many there are. Works with every supported

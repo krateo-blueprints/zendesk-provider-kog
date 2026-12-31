@@ -284,17 +284,17 @@ What an end-user token can read, from Zendesk's published reference:
   of the first comment whose `author_role` is `other` in a `ZendeskRequestConversation` of the same request.
 
 
-### `ZendeskRequestList` (`zendesk.ogen.krateo.io/v1alpha1`)
+### `ZendeskRequestOverview` (`zendesk.ogen.krateo.io/v1alpha1`)
 
 `restDefinitions.list.enabled`. ONE CR per organisation; its status mirrors the organisation's requests as its support
 contact may see them, whatever channel they came in by. Read-only: one `get` verb, nothing is written to Zendesk.
 
 ```yaml
 apiVersion: zendesk.ogen.krateo.io/v1alpha1
-kind: ZendeskRequestList
+kind: ZendeskRequestOverview
 metadata: {name: all-requests, namespace: tenant-example}
 spec:
-  configurationRef: {name: example, namespace: tenant-example}   # a ZendeskRequestListConfiguration
+  configurationRef: {name: example, namespace: tenant-example}   # a ZendeskRequestOverviewConfiguration
   organization_id: 7001                                          # the path parameter
 status:
   count: 2            # requests in items
