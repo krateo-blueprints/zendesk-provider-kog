@@ -286,49 +286,57 @@ What an end-user token can read, from Zendesk's published reference:
 
 ### `ZendeskRequestList` (`zendesk.ogen.krateo.io/v1alpha1`)
 
-`restDefinitions.list.enabled`. ONE CR per organisation; its status mirrors the requests of the organisation's
-support contact, whatever channel they came in by. Read-only: one `get` verb, nothing is written to Zendesk.
+`restDefinitions.list.enabled`. ONE CR per organisation; its status mirrors the organisation's requests as its support
+contact may see them, whatever channel they came in by. Read-only: one `get` verb, nothing is written to Zendesk.
 
 ```yaml
 apiVersion: zendesk.ogen.krateo.io/v1alpha1
 kind: ZendeskRequestList
-metadata: {name: all-requests, namespace: tenant-acme}
+metadata: {name: all-requests, namespace: tenant-example}
 spec:
-  configurationRef: {name: acme, namespace: tenant-acme}   # a ZendeskRequestListConfiguration
-  organization_id: 7001                                    # the path parameter
+  configurationRef: {name: example, namespace: tenant-example}   # a ZendeskRequestListConfiguration
+  organization_id: 7001                                          # the path parameter
 status:
-  count: 2
-  truncated: false
+  count: 2            # requests in items
+  total: 2            # requests the service desk holds; null: more than were read, number not given
+  truncated: false    # true: the service desk holds more than items
   items:
-    - {id: "1042", subject: "Volume stuck", status: open, priority: high, createdAt: "2026-12-12T08:01:10Z", updatedAt: "2026-12-12T10:44:31Z", resolvedAt: null, channel: email, formId: null, krateoReference: null, organizationId: "7001"}
+    - {id: "1042", subject: "Volume stuck", status: open, priority: high, createdAt: "2026-12-12T08:01:10Z", updatedAt: "2026-12-12T10:44:31Z", fromPortal: false}
+    - {id: "1051", subject: "More quota", status: solved, priority: null, createdAt: "2026-12-10T09:00:00Z", updatedAt: "2026-12-11T09:30:00Z", fromPortal: true}
 ```
 
-RestDefinition: `GET /api/v2/organizations/{organization_id}/requests`, cursor pagination (`page[size]=100`; no sort
-parameter is sent: the reference does not say whether `sort_by` and `sort_order` work with cursor pagination on this call, so neither is
-sent; the call promises no order and the transform orders the complete walk). The organisation number is in the path, so the service itself refuses a login of another organisation (a
-403, `AuthorizationDenied`) instead of answering with foreign requests. A `responseTransform` keeps an allowlist of
-fields (no description, comment, requester, collaborator or address), puts unresolved requests first and then the
-most recently updated, and cuts the list at `restDefinitions.list.maxItems` (200); `truncated` says that more exist.
+| Field of an item | Why it is kept |
+|---|---|
+| `id` | names the request to a person, and links it to a `ZendeskRequest` with the same `status.id` |
+| `subject` | tells a person which request it is |
+| `status`, `priority` | shown, filtered and counted |
+| `createdAt`, `updatedAt` | shown, sorted by, and counted per period |
+| `fromPortal` | whether it was filed from a portal (it carries the "Krateo reference"); the reference itself is not kept |
 
-Who reads it: only the groups in `organisations[].listReaderGroups`, the administrators of the customer's platform
-(`requesterGroups` has no rule on this kind). Administrators of the customer's platform also see requests the support
-contact sent by mail.
+No description, comment, requester, collaborator, address, channel or form is kept.
 
-An answer that holds no list of requests (no `requests`, not an array, an element that is not an object, an error body
-with status 200) is NOT an empty list: the program fails (`UnexpectedAnswer` in the `Synced` message) and the previous
-status stays. Only an array, even an empty one, counts as the list. Requests with the same update time are ordered by id.
+**What is read.** `GET /api/v2/organizations/{organization_id}/requests`. By default ONE page: `per_page=100`,
+`sort_by=updated_at`, `sort_order=desc`, so the 100 requests that changed last (without an order Zendesk sends the oldest
+first). `total` is Zendesk's `count`; `truncated` is true when Zendesk names a next page, or holds more than are kept.
+With `restDefinitions.list.paginate: true` (oasgen-provider 1.25.0 or later) every page is read, in cursor mode, before the
+list is written. In both cases unresolved requests come first, then the most recently updated, equal times by id, and the
+list is cut at `restDefinitions.list.maxItems` (200).
 
-Second layer of the guard, from the response body alone: if the requests carry more than one organisation number, or
-one has none, the program fails (`OrganizationNotVerified` in the `Synced` message) and NO new status is written, so
-the previous list stays. The list mirrors the service desk: what is deleted there disappears at the next read, and
-the platform's own `ZendeskRequest` copies keep their own retention. The program is deterministic (no clock, no
-input): the same body gives the same status byte for byte, so a resync that changes nothing writes nothing. The
-status carries no time for the same reason.
+**What the contact may see** is a setting in Zendesk, not of this kind: see the support contact's access in
+[usage](./usage.md#prerequisites). Zendesk answers for the brand in the address only.
 
-Brand: the service answers only the brand in the API path, so a customer with requests under several brands sees
-the requests of this brand only. Not yet measured against a real Zendesk: whether the contact sees only their own
-requests or the whole organisation's, whether archived requests are included, and whether the call accepts `page[size]` at all
-on this address (the pagination notes say so, the parameter table does not).
+**Who reads it**: only the groups in `organisations[].listReaderGroups`. `requesterGroups` has no rule on this kind.
+
+**When there is no good answer** the previous list stays and the CR is not Ready; it never turns into an empty list:
+- the call is refused, fails or gets no answer. The organisation number is in the path, so Zendesk itself refuses a
+  login of another organisation (403);
+- `UnexpectedAnswer`: the answer holds no list of requests. Only an array, even an empty one, is a list;
+- `OrganizationNotVerified`: the requests carry more than one organisation number, or one has none.
+
+A CR that was never read has no `items` at all, which is not the same as `items: []`.
+
+The list mirrors the service desk: what is deleted there disappears at the next read. The same answer gives the same
+status byte for byte, so a read that changes nothing writes nothing, and the status carries no time of reading.
 
 ### `ZendeskRequestReply` (`zendesk.ogen.krateo.io/v1alpha1`)
 

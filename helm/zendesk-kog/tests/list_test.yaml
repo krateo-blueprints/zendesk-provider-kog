@@ -23,7 +23,7 @@ tests:
       - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
       - equal: {path: "spec.resource.verbsDescription[0].action", value: get}
       - equal: {path: "spec.resource.verbsDescription[0].path", value: "/api/v2/organizations/{organization_id}/requests"}
-      - equal: {path: spec.resource.additionalStatusFields, value: [items, count, truncated]}
+      - equal: {path: spec.resource.additionalStatusFields, value: [items, count, total, truncated]}
       - notMatchRegex: {path: "spec.resource.verbsDescription[0].responseTransform.inline", pattern: "(^|[^A-Za-z0-9_$.])(now|input|inputs|env|localtime)([^A-Za-z0-9_]|$)|\\$ENV"}
 
   - it: the size of the list is bounded
@@ -50,22 +50,26 @@ tests:
       - equal: {path: metadata.name, value: zendesk-kog-list}
       - matchRegex: {path: 'data["list.yaml"]', pattern: "url: 'https://krateo.zendesk.com'|url: https://krateo.zendesk.com"}
 
-  - it: paginate false leaves the get without pagination (only for an older oasgen-provider, which refuses one on a get)
+  - it: by default one page is read, the requests that changed last, without the pagination an older oasgen-provider refuses
     set:
       restDefinitions.list.enabled: true
-      restDefinitions.list.paginate: false
     template: templates/rd-list.yaml
     asserts:
       - notExists: {path: "spec.resource.verbsDescription[0].pagination"}
       - notExists: {path: "spec.resource.verbsDescription[0].itemsPath"}
+      - equal:
+          path: spec.resource.verbsDescription[0].queries
+          value: [{name: per_page, value: "100"}, {name: sort_by, value: updated_at}, {name: sort_order, value: desc}]
 
-  - it: by default the get walks every page, bounded, reading the cursor and the end signal from the body
+  - it: paginate true walks every page, bounded, reading the cursor and the end signal from the body
     set:
       restDefinitions.list.enabled: true
+      restDefinitions.list.paginate: true
       restDefinitions.list.maxPages: 7
     template: templates/rd-list.yaml
     asserts:
       - equal: {path: "spec.resource.verbsDescription[0].itemsPath", value: requests}
+      - equal: {path: "spec.resource.verbsDescription[0].queries", value: [{name: "page[size]", value: "100"}]}
       - equal: {path: "spec.resource.verbsDescription[0].pagination.continuationToken.maxPages", value: 7}
       - equal: {path: "spec.resource.verbsDescription[0].pagination.continuationToken.response", value: {tokenIn: body, tokenPath: meta.after_cursor, hasMorePath: meta.has_more}}
 

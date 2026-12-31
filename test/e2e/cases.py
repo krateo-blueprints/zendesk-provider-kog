@@ -534,79 +534,173 @@ def reply_lost_case(name):
     return res["pass"]
 
 
+LIST_NS = "zk-list"          # where ci.sh installs zendesk-organisations, whose chart makes the list object
+SUBJECT_MARK, ADDRESS_MARK = "subject-marker-q7", "address-marker-q7"
+
+
+class ListCase:
+    """What both list cases share. The object under test is the chart's own, `all-requests` in LIST_NS."""
+
+    def __init__(self, name):
+        self.name, self.checks, self.seen = name, {}, {}
+        self.resync = float(os.environ.get("RESYNC_SECONDS", "120"))
+
+    def get(self, obj="all-requests"):
+        o = json.loads(k("-n", LIST_NS, "get", f"zendeskrequestlists.{GROUP}", obj, "-o", "json"))
+        st = o.get("status") or {}
+        return o, st, {c["type"]: c for c in st.get("conditions", [])}
+
+    @staticmethod
+    def text(c):
+        return " | ".join(f"{t}={c[t].get('status')} {c[t].get('reason') or ''} {c[t].get('message') or ''}" for t in ("Ready", "Synced") if t in c)
+
+    def until(self, cond, obj="all-requests", timeout=None):
+        """Poll until cond(object, status, conditions); the last reading either way."""
+        t0 = time.time()
+        while True:
+            r = self.get(obj)
+            if cond(*r) or time.time() - t0 > (timeout or 2 * self.resync + 60):
+                return r
+            time.sleep(3)
+
+    def calls(self, org=7001):
+        return [e for e in admin("GET", "/_admin/log") if e["path"] == f"/api/v2/organizations/{org}/requests"]
+
+    def numbers(self, st):
+        return (st.get("count"), st.get("total"), st.get("truncated"), len(st.get("items") or []))
+
+    def read(self, want, **cfg):
+        """Reset the fake and wait for the status that belongs to it."""
+        admin("POST", "/_admin/reset", cfg)
+        r = self.until(lambda o, st, c: self.numbers(st) == want and (c.get("Ready") or {}).get("status") == "True")
+        self.seen.setdefault("read", []).append([cfg, self.numbers(r[1]), (r[2].get("Ready") or {}).get("status")])
+        return r, self.numbers(r[1]) == want and (r[2].get("Ready") or {}).get("status") == "True"
+
+    def refused(self, key, word, **cfg):
+        """An answer that is not a list: the CR is not Ready, says why, and the previous list stays."""
+        before = {f: self.get()[1].get(f) for f in ("items", "count", "total", "truncated")}
+        admin("POST", "/_admin/reset", {"fill": 7, **cfg})
+        o, st, c = self.until(lambda o, st, c: (c.get("Ready") or {}).get("status") != "True" and word in self.text(c))
+        self.seen[key] = self.text(c)[:300]
+        self.checks[f"{key}: asked"] = bool(self.calls())
+        self.checks[f"{key}: not Ready, says why"] = (c.get("Ready") or {}).get("status") != "True" and word in self.text(c)
+        self.checks[f"{key}: the previous list stays"] = bool(before["items"]) and {f: st.get(f) for f in before} == before
+
+    def unchanged(self, key):
+        """No write while the answer stays the same, over at least one further read."""
+        version, n = self.get()[0]["metadata"]["resourceVersion"], len(self.calls())
+        time.sleep(self.resync + 20)
+        self.checks[f"{key}: read again, nothing written"] = len(self.calls()) > n and self.get()[0]["metadata"]["resourceVersion"] == version
+
+    def make(self, obj, org):
+        k("apply", "-f", "-", inp=json.dumps({"apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestList",
+            "metadata": {"name": obj, "namespace": LIST_NS},
+            "spec": {"configurationRef": {"name": "example", "namespace": LIST_NS}, "organization_id": org}}))
+
+    def done(self):
+        res = {"case": self.name, "checks": self.checks, "seen": self.seen, "pass": bool(self.checks) and all(self.checks.values())}
+        print(json.dumps(res))
+        for n in sorted(n for n, ok in self.checks.items() if not ok):
+            print(f"RED {self.name}: {n}")
+        return res["pass"]
+
+
 def list_case(name):
-    """ZendeskRequestList (chart installed with restDefinitions.list.enabled): every page is read, the list is cut at
-    maxItems (200), nothing but GET is sent, another organisation is refused, a mixed answer is never written."""
+    """ZendeskRequestList as installed by default: one page, the requests that changed last, and honest numbers."""
+    t = ListCase(name)
+    (o, st, c), ok = t.read((3, 3, False, 3), fill=3)
+    t.checks["3 requests: all listed"] = ok
+    t.checks["items hold exactly the documented fields"] = all(
+        set(i) | {"priority"} == {"id", "subject", "status", "priority", "createdAt", "updatedAt", "fromPortal"} for i in st.get("items") or [{}])
+
+    (o, st, c), ok = t.read((100, 250, True, 100), fill=250)
+    t.checks["250 requests: 100 listed, total 250, truncated"] = ok
+    # request n changed n minutes after the first, so the page must hold 1150..1249, open ones first
+    t.checks["250 requests: the 100 that changed last"] = {i["id"] for i in st.get("items") or []} == {str(1000 + n) for n in range(150, 250)}
+    solved = [i["status"] == "solved" for i in st.get("items") or []]
+    t.checks["unresolved first"] = len(set(solved)) == 2 and solved == sorted(solved)
+    calls = t.calls()
+    t.checks["one page a read, newest change first"] = bool(calls) and all(
+        e["query"] == {"per_page": ["100"], "sort_by": ["updated_at"], "sort_order": ["desc"]} for e in calls)
+    t.unchanged("250 requests")
+
+    (o, st, c), ok = t.read((100, None, True, 100), fill=250, list_no_count=True)
+    t.checks["250 requests, no count in the answer: total not given, truncated"] = ok
+    t.unchanged("no count")
+
+    # nobody but the reader groups, and they only read
+    def person(group, *args):
+        return subprocess.run(["kubectl", "--kubeconfig", KC, "--context", CTX, "-n", LIST_NS, "--as=somebody", f"--as-group={group}",
+                               "--as-group=system:authenticated", *args], capture_output=True, text=True)
     plural = f"zendeskrequestlists.{GROUP}"
-    ensure_configuration("ZendeskRequestListConfiguration")
-    k("-n", NS, "delete", plural, "--all", "--wait=true", check=False)
+    r = person("desk-admins", "get", plural, "all-requests", "-o", "name")
+    t.checks["rights: a reader group reads the list (control)"] = r.returncode == 0 and "all-requests" in r.stdout
+    for group in ("desk-people", "nobody-in-particular"):
+        r = person(group, "get", plural, "all-requests")
+        t.checks[f"rights: {group} is refused"] = r.returncode != 0 and "Forbidden" in r.stderr
+    r = person("desk-people", "get", f"zendeskrequests.{GROUP}")
+    t.checks["rights: desk-people has its other rights (control)"] = r.returncode == 0
+    t.checks["rights: a reader group cannot write"] = all(
+        person("desk-admins", "auth", "can-i", v, plural).stdout.strip() == "no" for v in ("create", "update", "patch", "delete"))
 
-    def make(obj, org):
-        k("apply", "-f", "-", inp=json.dumps({
-            "apiVersion": f"{GROUP}/v1alpha1", "kind": "ZendeskRequestList",
-            "metadata": {"name": obj, "namespace": NS, "annotations": {"krateo.io/deletion-policy": "orphan"}},
-            "spec": {"configurationRef": {"name": "e2e", "namespace": NS}, "organization_id": org}}))
+    # no good answer: never an empty list
+    t.refused("no answer", "", list_drop=True)
+    t.refused("401", "401", revoked_bearer=os.environ.get("LIST_TOKEN", "fake-token-for-fake-zendesk"), revoked_on="all")
+    for code in (403, 429, 500):
+        t.refused(str(code), str(code), list_status=code)
+    t.refused("an error body with status 200", "UnexpectedAnswer", list_body={"error": "x"})
+    t.refused("requests of two organisations", "OrganizationNotVerified", list_mixed=2)
+    (o, st, c), ok = t.read((7, 7, False, 7), fill=7)
+    t.checks["recovers by itself"] = ok
 
-    def messages(o):
-        return " ".join(c.get("message") or "" for c in (o.get("status") or {}).get("conditions", []))
+    # a new object that is refused has no list at all, not an empty one
+    t.make("foreign", 9999)
+    o, st, c = t.until(lambda o, st, c: "403" in t.text(c), obj="foreign")
+    t.seen["foreign"] = t.text(c)[:300]
+    t.checks["another organisation: asked, refused, no items field"] = bool(t.calls(9999)) and "403" in t.text(c) and "items" not in st
+    k("-n", LIST_NS, "delete", plural, "foreign", "--wait=true", "--timeout=120s", check=False)
 
-    def items(o):
-        return (o.get("status") or {}).get("items") or []
+    (o, st, c), ok = t.read((0, 0, False, 0), fill=0)
+    t.checks["0 requests: an empty list, Ready"] = ok and st.get("items") == []
+    (o, st, c), ok = t.read((3, 3, False, 3), fill=3)
+    t.checks["list filled again"] = ok
+    t.checks["only GET"] = all(e["method"] == "GET" for e in admin("GET", "/_admin/log") if "/organizations/" in e["path"])
 
-    def pages(log):
-        return {e["query"].get("page[after]", ["-"])[0] for e in log if "/organizations/" in e["path"]}
+    # what the service desk says about people stays out of the object, and out of the events and the logs altogether
+    def places():
+        logs = "".join(k("-n", "krateo-system", "logs", d, "--all-containers", "--tail=-1") for d in
+                       k("-n", "krateo-system", "get", "pods", "-o", "name").split() if "zendesk" in d)
+        return k("get", "events", "-A", "-o", "json"), logs
+    events, logs = places()
+    whole = json.dumps(o)
+    t.checks["marks: the search sees the object, the events and the logs (control)"] = SUBJECT_MARK in whole and '"kind": "Event"' in events and len(logs) > 200
+    t.checks["marks: no address or requester in the object"] = ADDRESS_MARK not in whole and "requester" not in json.dumps(o.get("status"))
+    t.checks["marks: no subject or address in events or logs"] = not any(m in x for m in (SUBJECT_MARK, ADDRESS_MARK) for x in (events, logs))
+    k("create", "-f", "-", inp=json.dumps({"apiVersion": "v1", "kind": "Event", "metadata": {"name": "planted-mark", "namespace": LIST_NS},
+        "involvedObject": {"kind": "ZendeskRequestList", "namespace": LIST_NS, "name": "all-requests"}, "type": "Normal", "reason": "Planted", "message": SUBJECT_MARK}))
+    t.checks["marks: a planted event is found by the same search"] = SUBJECT_MARK in places()[0]
+    k("-n", LIST_NS, "delete", "event", "planted-mark", check=False)
+    return t.done()
 
-    wait = float(os.environ.get("RESYNC_SECONDS", "120")) + 15
-    checks, seen = {}, {}
 
-    # fewer requests than the cut: all listed, not truncated
-    admin("POST", "/_admin/reset", {"fill": 120})
-    make("all-requests", 7001)
-    o, c = kind_settle(plural.split(".")[0], "all-requests")
-    st = o.get("status") or {}
-    checks["under_cut"] = (c.get("Ready") or {}).get("status") == "True" and st.get("count") == 120 and st.get("truncated") is False
-
-    # 250 requests over three pages, cut at maxItems
-    admin("POST", "/_admin/reset", {"fill": 250})
-    time.sleep(wait)
-    o, c = kind_get(plural.split(".")[0], "all-requests")
-    st = o.get("status") or {}
-    log = admin("GET", "/_admin/log")
-    checks["three_pages"] = {"-", "c100", "c200"} <= pages(log)
-    checks["cut_at_maxItems"] = st.get("count") == 200 and len(items(o)) == 200 and st.get("truncated") is True
-    solved = [i.get("status") == "solved" for i in items(o)]
-    checks["unresolved_first"] = solved == sorted(solved) and len(items(o)) == 200
-    checks["only_get"] = bool(log) and all(e["method"] == "GET" for e in log)
-    version = o["metadata"]["resourceVersion"]
-    time.sleep(wait)
-    checks["unchanged_over_a_resync"] = kind_get(plural.split(".")[0], "all-requests")[0]["metadata"]["resourceVersion"] == version
-
-    # one request of another organisation on the second page: refused, the previous list stays
-    before = items(o)
-    admin("POST", "/_admin/reset", {"fill": 250, "list_mixed": 150})
-    time.sleep(wait)
-    o, _ = kind_get(plural.split(".")[0], "all-requests")
-    seen["mixed"] = messages(o)[:200]
-    checks["mixed_refused"] = "OrganizationNotVerified" in messages(o)
-    checks["mixed_keeps_previous_list"] = items(o) == before
-
-    # the same answer for a new object: not Ready and nothing written
-    make("mixed-first", 7001)
-    o, c = kind_settle(plural.split(".")[0], "mixed-first", want_ready=False)
-    checks["mixed_new_object_empty"] = (c.get("Ready") or {}).get("status") != "True" and not items(o)
-
-    # another organisation's number: the service refuses
-    admin("POST", "/_admin/reset", {"fill": 3})
-    make("foreign", 9999)
-    o, c = kind_settle(plural.split(".")[0], "foreign", want_ready=False)
-    seen["foreign"] = messages(o)[:200]
-    asked = [e for e in admin("GET", "/_admin/log") if e["path"] == "/api/v2/organizations/9999/requests"]
-    checks["foreign_asked"] = bool(asked)
-    checks["foreign_refused"] = (c.get("Ready") or {}).get("status") != "True" and "403" in messages(o)
-    checks["foreign_no_items"] = not items(o)
-
-    k("-n", NS, "delete", plural, "--all", "--wait=true", check=False)
-    return {"case": name, "pass": all(checks.values()), "checks": checks, "messages": seen}
+def list_pages_case(name):
+    """restDefinitions.list.paginate true (oasgen-provider 1.25.0 or later): every page is read before the list is written."""
+    t = ListCase(name)
+    (o, st, c), ok = t.read((120, 120, False, 120), fill=120)
+    t.checks["120 requests on two pages: all listed, not truncated"] = ok
+    (o, st, c), ok = t.read((200, 250, True, 200), fill=250)
+    t.checks["250 requests: cut at maxItems, total 250, truncated"] = ok
+    t.checks["three pages read"] = {"-", "c100", "c200"} == {e["query"].get("page[after]", ["-"])[0] for e in t.calls()}
+    solved = [i["status"] == "solved" for i in st.get("items") or []]
+    t.checks["unresolved first, over the whole walk"] = len(solved) == 200 and not any(solved)
+    t.unchanged("250 requests")
+    t.refused("the second page fails", "PaginationPageUnreadable", fill=250, list_fail_page=2)
+    t.refused("another organisation on the second page", "OrganizationNotVerified", fill=250, list_mixed=150)
+    t.refused("more pages than maxPages", "PaginationIncompleteAtMaxPages", fill=450)
+    (o, st, c), ok = t.read((3, 3, False, 3), fill=3)
+    t.checks["recovers by itself"] = ok
+    t.checks["only GET"] = all(e["method"] == "GET" for e in t.calls())
+    return t.done()
 
 
 def history_case(name):
@@ -668,8 +762,8 @@ if __name__ == "__main__":
                 admin("GET", "/healthz"); break
             except Exception:
                 time.sleep(0.5)
-        # "list" needs restDefinitions.list.enabled, so it is not part of "all": ci.sh runs it by name after enabling it.
-        special = {**SPECIAL, "list": list_case}
+        # The list cases need restDefinitions.list.enabled, so they are not part of "all": ci.sh runs them by name.
+        special = {**SPECIAL, "list": list_case, "list-pages": list_pages_case}
         ok = [special[n](n) if n in special else run(n) for n in names]
     finally:
         pf.terminate()

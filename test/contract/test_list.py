@@ -82,7 +82,7 @@ def main():
     check("planted input: the 250 requests arrive in neither date order", [r["updated_at"] for r in body["requests"]] not in (sorted(r["updated_at"] for r in body["requests"]), sorted((r["updated_at"] for r in body["requests"]), reverse=True)))
     rc, out, err = run_jq(prog, body)
     st = json.loads(out) if rc == 0 else {}
-    check("250 requests: count 200, truncated, the old open request is first", rc == 0 and st["count"] == 200 and st["truncated"] is True
+    check("250 requests: count 200, truncated, the old open request is first", rc == 0 and st["count"] == 200 and st["total"] == 250 and st["truncated"] is True
           and len(st["items"]) == 200 and st["items"][0]["id"] == "1249" and st["items"][0]["status"] == "open", err or out[:200])
     check("250 requests: after the open one, newest update first",
           [i["updatedAt"] for i in st["items"][1:]] == sorted([i["updatedAt"] for i in st["items"][1:]], reverse=True))
@@ -99,18 +99,34 @@ def main():
     st = json.loads(run_jq(prog, small)[1])
     check("order: unresolved first although older", [i["id"] for i in st["items"]] == ["1002", "1001"] and st["truncated"] is False, st)
     one = st["items"][1]
-    check("fields: resolvedAt, channel, formId, krateoReference, organizationId",
-          (one["resolvedAt"], one["channel"], one["formId"], one["krateoReference"], one["organizationId"]) == ("2026-12-02T10:00:00Z", "email", "31750463383196", "ref-1", "7001") and st["items"][0]["resolvedAt"] is None, one)
+    check("fields: exactly the documented ones, and they are what the OAS declares",
+          set(one) == {"id", "subject", "status", "priority", "createdAt", "updatedAt", "fromPortal"} == set(oas["components"]["schemas"]["RequestListItem"]["properties"]), one)
+    check("fromPortal: true with the portal's reference, false without, and the reference itself is not kept",
+          one["fromPortal"] is True and st["items"][0]["fromPortal"] is False and "ref-1" not in json.dumps(st), st)
+    # total and truncated follow what the service desk says, not only what was read
+    page = [req(i) for i in range(100)]
+    for name, body, want in (
+            ("one page of 100, count 250, a next page", {"requests": page, "count": 250, "next_page": "https://x/2"}, (100, 250, True)),
+            ("a next page but no count: the number is not known", {"requests": page, "next_page": "https://x/2"}, (100, None, True)),
+            ("a next page and a count that contradicts it", {"requests": page, "count": 100, "next_page": "https://x/2"}, (100, None, True)),
+            ("a count above what came, no next page", {"requests": page, "count": 101, "next_page": None}, (100, 101, True)),
+            ("exactly one full page", {"requests": page, "count": 100, "next_page": None}, (100, 100, False)),
+            ("everything on one page", {"requests": page[:3], "count": 3, "next_page": None}, (3, 3, False)),
+            ("no count at all, no next page", {"requests": page[:3]}, (3, 3, False)),
+            ("an empty list", {"requests": [], "count": 0, "next_page": None}, (0, 0, False))):
+        rc, out, err = run_jq(prog, body)
+        got = json.loads(out) if rc == 0 else {}
+        check(f"total: {name}", rc == 0 and (got["count"], got["total"], got["truncated"]) == want and len(got["items"]) == want[0], err or out[-120:])
     # old resolved requests are NOT dropped (the list mirrors the service desk)
     st = json.loads(run_jq(prog, {"requests": [req(1, "closed", updated="2019-01-01T00:00:00Z")], "meta": {"has_more": False}})[1])
     check("an old resolved request stays listed", st["count"] == 1, st)
     # empty collection read completely: an empty list, not a failure
     rc, out, err = run_jq(prog, {"requests": [], "meta": {"has_more": False}})
     st = json.loads(out) if rc == 0 else {}
-    check("0 requests: items [] count 0 truncated false (an empty list, apart from never read)", rc == 0 and st == {"items": [], "count": 0, "truncated": False}, err or out)
+    check("0 requests: items [] count 0 truncated false (an empty list, apart from never read)", rc == 0 and st == {"items": [], "count": 0, "total": 0, "truncated": False}, err or out)
     # more pages the walk did not read: truncated
     st = json.loads(run_jq(prog, {"requests": [req(1)], "meta": {"has_more": True}})[1])
-    check("has_more still true: truncated", st["truncated"] is True)
+    check("has_more still true: truncated, total not known", st["truncated"] is True and st["total"] is None)
     # the guard
     for name, bad in (("two organisations", [req(1, org=7001), req(2, org=7002)]), ("a request without an organisation", [req(1, org=7001), req(2, org=None)])):
         rc, out, err = run_jq(prog, {"requests": bad, "meta": {"has_more": False}})
@@ -132,8 +148,13 @@ def main():
           and ids == ["1002", "1008", "1001", "1003", "1005", "1009"], ids)
     # the stand-in-free control for the guard: one organisation passes
     check("guard control: one organisation, many requests, passes", run_jq(prog, {"requests": [req(1), req(2), req(3)], "meta": {"has_more": False}})[0] == 0)
-    check("declaration: no sort_by or sort_order is sent (the vendor's reference does not say whether they work with cursor pagination on this call)",
-          not [q for q in verbs[0].get("queries", []) if q["name"] in ("sort_by", "sort_order", "sort")], verbs[0].get("queries"))
+    check("declaration: one page, the requests that changed last (Zendesk's own order is oldest first), and no pagination",
+          {q["name"]: q["value"] for q in verbs[0]["queries"]} == {"per_page": "100", "sort_by": "updated_at", "sort_order": "desc"}
+          and "pagination" not in verbs[0], verbs[0])
+    walked = base.render("restDefinitions.list.enabled=true", "restDefinitions.list.paginate=true")["t-list"]["spec"]["resource"]["verbsDescription"][0]
+    check("declaration: with paginate the walk is in cursor mode, asks for no order, and runs the same program",
+          [q["name"] for q in walked["queries"]] == ["page[size]"] and walked["itemsPath"] == "requests" and "pagination" in walked
+          and walked["responseTransform"]["inline"] == prog, walked.get("queries"))
     print(f"{sum(base.RESULTS)}/{len(base.RESULTS)} checks passed")
     return 0 if all(base.RESULTS) else 1
 

@@ -8,6 +8,7 @@ ROOT=$PWD
 NS=zk-e2e
 # The version under test is the minimum the chart declares: a floor nobody has run is not a floor.
 OAS_VERSION=$(sed -nE 's/^ *krateo\.io\/requires-oasgen-provider: *">= ([0-9]+\.[0-9]+\.[0-9]+)" *$/\1/p' helm/zendesk-kog/Chart.yaml)
+OAS_VERSION=${E2E_OAS_VERSION:-$OAS_VERSION}   # another version, to prove the charts on it
 OCI=oci://ghcr.io/krateo-platformops/charts
 export KC="${KUBECONFIG:-$HOME/.kube/config}"
 export CTX="$(kubectl config current-context)"
@@ -97,13 +98,45 @@ sleep 20; wait_rdc || fail "controller not rolled out after listMaxPages"
 python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
 
 echo "== list case, restDefinitions.list.enabled"
-install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDefinitions.list.enabled=true || fail "helm upgrade list"
-for crd in zendeskrequestlists zendeskrequestlistconfigurations; do
-  for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
-  K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
-done
-wait_rdc || fail "controllers not rolled out with the list kind"
+list_install() {
+  install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDefinitions.list.enabled=true "$@" || fail "helm upgrade list"
+  for crd in zendeskrequestlists zendeskrequestlistconfigurations; do
+    for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
+    K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
+  done
+  wait_rdc || fail "controllers not rolled out with the list kind"
+}
+list_install
+# the second chart, as an organisation is set up: it makes the Configuration, the list object and its Role
+K create namespace zk-list || fail "namespace zk-list"
+K -n zk-list create secret generic zendesk-request-token --from-literal=access_token=fake-token-for-fake-zendesk || fail "fake token, zk-list"
+cp -R helm/zendesk-organisations "$W/zo" && sed -i 's/CHART_VERSION/0.0.0-e2e/g' "$W/zo/Chart.yaml"
+cat > "$W/organisations.yaml" <<YAML
+organisations:
+  - name: example
+    namespace: zk-list
+    tokenSecretRef: {name: zendesk-request-token}
+    requesterGroups: [desk-people]
+    list: true
+    organizationId: 7001
+    displayName: Example
+    listReaderGroups: [desk-admins]
+YAML
+helm upgrade --install zendesk-organisations "$W/zo" -n krateo-system -f "$W/organisations.yaml" || fail "helm install zendesk-organisations"
 python3 -I test/e2e/cases.py list || { echo "::error::list case failed"; rc=1; }
+
+# LIST_PAGES_OAS=X.Y.Z (1.25.0 or later): also read every page, on that oasgen-provider. Not part of the default run,
+# which stays on the version the chart declares.
+if [ -n "${LIST_PAGES_OAS:-}" ]; then
+  echo "== list-pages case, oasgen-provider $LIST_PAGES_OAS"
+  helm upgrade --install oasgen-crds "$OCI/oasgen-provider-crds" --version "$LIST_PAGES_OAS" -n krateo-system --wait --timeout 3m || fail "oasgen CRDs $LIST_PAGES_OAS"
+  helm upgrade --install oasgen "$OCI/oasgen-provider" --version "$LIST_PAGES_OAS" -n krateo-system \
+    --set-string "rdc.env.REST_CONTROLLER_RESYNC_INTERVAL=${RESYNC_SECONDS}s" --wait --timeout 5m || fail "oasgen-provider $LIST_PAGES_OAS"
+  list_install --set restDefinitions.list.paginate=true --set restDefinitions.list.maxPages=4
+  python3 -I test/e2e/cases.py list-pages || { echo "::error::list-pages case failed"; rc=1; }
+fi
+helm uninstall zendesk-organisations -n krateo-system --wait --timeout 3m || fail "helm uninstall zendesk-organisations"
+[ -z "$(K get zendeskrequestlists.zendesk.ogen.krateo.io -A -o name)" ] || fail "a list object is left after the uninstall"
 
 crd_status_has_queue() {
   K get crd zendeskrequests.zendesk.ogen.krateo.io -o json | python3 -c '

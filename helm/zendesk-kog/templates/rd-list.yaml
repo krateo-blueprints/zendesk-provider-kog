@@ -31,28 +31,19 @@ spec:
     additionalStatusFields:
       - items
       - count
+      - total
       - truncated
     verbsDescription:
       - action: get
         method: GET
         path: /api/v2/organizations/{organization_id}/requests
-        # Zendesk answers in cursor mode ONLY when page[size] is sent. The vendor has no status filter on
-        # this call, so the order unresolved-first is made in the transform, over the whole walk.
+        {{- if $c.paginate }}
+        # Every page is read and the items are joined BEFORE the transform runs (oasgen-provider 1.25.0 or later: pagination on get). A
+        # walk that does not end well (a page unreadable, the bound reached) writes no new status: the previous list stays.
+        # Zendesk answers in cursor mode only when page[size] is sent. No order is asked for: the transform orders the whole walk.
         queries:
           - name: "page[size]"
             value: "100"
-        # Zendesk's {"requests": [...]} -> the RequestList the OAS declares: an ALLOWLIST of each request's
-        # fields (no description, comment, requester or collaborator), unresolved first and then the most
-        # recently updated (equal times: lower id first), cut at maxItems. The list mirrors the service desk: what is deleted there
-        # disappears at the next read. The program is deterministic (no clock, no input): the same body
-        # gives the same status byte for byte, so a resync that changes nothing writes nothing. truncated is true when
-        # the cut dropped requests or Zendesk reports more pages. An empty list counts only when `requests` IS an array
-        # (and each element an object): anything else ends the program (UnexpectedAnswer) and the previous status stays. SECOND LAYER OF THE GUARD, from the body
-        # alone: if the requests carry more than one organisation number, or one has none, the program
-        # FAILS (OrganizationNotVerified) and no new status is written. The first layer is the path.
-        {{- if $c.paginate }}
-        # Every page is read and the items are joined BEFORE the transform runs (needs an oasgen-provider version that supports pagination on get). A walk that does
-        # not end well (a page unreadable, the bound reached) writes no new status: the previous complete list stays.
         itemsPath: requests
         pagination:
           type: continuationToken
@@ -60,19 +51,42 @@ spec:
             request: {tokenIn: query, tokenPath: "page[after]"}
             response: {tokenIn: body, tokenPath: meta.after_cursor, hasMorePath: meta.has_more}
             maxPages: {{ $maxPages }}
+        {{- else }}
+        # ONE page, on every supported oasgen-provider: the 100 requests that changed last (Zendesk's own order is oldest first). In
+        # this mode the answer says how many there are (count) and whether more follow (next_page), so status.total and
+        # status.truncated stay true to the service desk when it holds more than one page.
+        queries:
+          - name: per_page
+            value: "100"
+          - name: sort_by
+            value: updated_at
+          - name: sort_order
+            value: desc
         {{- end }}
+        # Zendesk's {"requests": [...]} -> the RequestList the OAS declares: an ALLOWLIST of the fields a list needs (no description,
+        # comment, requester or collaborator), unresolved first and then the most recently updated (equal times: lower id first), cut
+        # at maxItems. The list mirrors the service desk: what is deleted there disappears at the next read. The program is
+        # deterministic (no clock, no input): the same body gives the same status byte for byte, so a resync that changes nothing
+        # writes nothing. An empty list counts only when `requests` IS an array (and each element an object): anything else ends the
+        # program (UnexpectedAnswer) and the previous status stays. The organisation is in the path; as a second layer, if the requests
+        # carry more than one organisation number, or one has none, the program ends too (OrganizationNotVerified).
+        # total: how many requests the service desk says there are; null when it says there are more but not how many.
         responseTransform:
           inline: |-
             def epoch: (try (fromdateiso8601) catch null);
             def unresolved: ((.status // "") | IN("solved", "closed") | not);
-            (try .requests catch null) as $raw
+            . as $body
+            | (try .requests catch null) as $raw
             | (if ($raw | type) == "array" and ($raw | all(type == "object")) then .
                else error("UnexpectedAnswer: the answer holds no list of requests") end)
             | (if ($raw | map(.organization_id) | unique | length) > 1 or ($raw | any(.organization_id == null))
                then error("OrganizationNotVerified: the requests do not all belong to one organisation")
                else . end)
-            | $raw as $all
-            | ($all | sort_by([(if unresolved then 0 else 1 end), (-((.updated_at | epoch) // 0)), (.id // 0)])) as $sorted
+            | ($raw | length) as $read
+            | (if ($body.count | type) == "number" then $body.count else 0 end) as $said
+            | ($body.next_page != null or (try $body.meta.has_more catch null) == true) as $more
+            | ([$read, {{ $maxItems }}] | min) as $kept
+            | ($raw | sort_by([(if unresolved then 0 else 1 end), (-((.updated_at | epoch) // 0)), (.id // 0)])) as $sorted
             | {
                 items: ($sorted[:{{ $maxItems }}] | map({
                   id: (.id | tostring),
@@ -81,13 +95,10 @@ spec:
                   priority: .priority,
                   createdAt: .created_at,
                   updatedAt: .updated_at,
-                  resolvedAt: (if unresolved then null else .updated_at end),
-                  channel: (.via.channel // null),
-                  formId: (if .ticket_form_id == null then null else (.ticket_form_id | tostring) end),
-                  krateoReference: ([(.custom_fields // [])[], (.fields // [])[]] | map(select((.id | tostring) == "{{ $ref }}" and .value != null and (.value | tostring) != "")) | first(.[] | .value | tostring) // null),
-                  organizationId: (if .organization_id == null then null else (.organization_id | tostring) end)
+                  fromPortal: ([(.custom_fields // [])[], (.fields // [])[]] | any((.id | tostring) == "{{ $ref }}" and .value != null and (.value | tostring) != ""))
                 })),
-                count: ([$sorted | length, {{ $maxItems }}] | min),
-                truncated: (($sorted | length) > {{ $maxItems }} or (.meta.has_more == true))
+                count: $kept,
+                total: (if $said > $read then $said elif $more then null else $read end),
+                truncated: ($more or $said > $kept or $read > $kept)
               }
 {{- end }}

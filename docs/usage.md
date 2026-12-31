@@ -26,6 +26,10 @@ timestamp: 2026-12-17T00:00:00Z
 - Per organisation, an **end-user OAuth access token** for its support contact
   (authorization-code grant, scope `requests:read requests:write`). Never an admin, agent,
   API or `client_credentials` token.
+- For the list of all requests of an organisation (`organisations[].list`): the support contact may see the
+  organisation's requests. In Zendesk, open the contact's profile and set **Access** to **Can view tickets from user's
+  org**. Do it for every organisation when its contact is set up; with "own tickets only" the list holds only the
+  contact's own requests.
 - For token rotation: External Secrets Operator 2.x with its CRDs, and the identifier of
   the public OAuth client the tokens were authorized with.
 

@@ -46,25 +46,9 @@ components:
           type: string
         updatedAt:
           type: string
-        resolvedAt:
-          type: string
-          nullable: true
-          description: updated_at when the request is solved or closed, else null.
-        channel:
-          type: string
-          nullable: true
-          description: The way the request came in (Zendesk's via.channel).
-        formId:
-          type: string
-          nullable: true
-          description: The number of the ticket form (the service desk gives no name).
-        krateoReference:
-          type: string
-          nullable: true
-          description: The correlation token of a request filed from the portal.
-        organizationId:
-          type: string
-          nullable: true
+        fromPortal:
+          type: boolean
+          description: True when the request carries the portal's reference, so it was filed from a portal.
     RequestList:
       type: object
       properties:
@@ -76,6 +60,12 @@ components:
           type: integer
           format: int64
           description: The number of items kept.
+        total:
+          type: integer
+          format: int64
+          nullable: true
+          description: How many requests the service desk holds for the organisation; null when it says there are more than were read
+            but not how many.
         truncated:
           type: boolean
           description: True when more requests exist than are listed.
