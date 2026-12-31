@@ -47,7 +47,7 @@ def req(i, status="solved", org=7001, updated=None, **extra):
     return {"id": 1000 + i, "subject": f"s{i}", "description": "secret body", "status": status, "priority": "normal",
             "created_at": "2026-11-01T00:00:00Z", "updated_at": updated or f"2026-12-{(i % 27) + 1:02d}T10:00:00Z",
             "organization_id": org, "requester_id": 5, "collaborator_ids": [9], "recipient": "someone@example.com",
-            "via": {"channel": "email"}, "ticket_form_id": 31750463383196, **extra}
+            "via": {"channel": "email"}, "ticket_form_id": 333, **extra}
 
 
 def main():
@@ -94,7 +94,7 @@ def main():
     rc2, out2, _ = run_jq(prog, body)
     check("deterministic: the same body gives the same output byte for byte", out == out2 and rc2 == 0)
     # small, resolved, field mapping
-    small = {"requests": [req(1, "solved", updated="2026-12-02T10:00:00Z", custom_fields=[{"id": 31750115749148, "value": "ref-1"}]),
+    small = {"requests": [req(1, "solved", updated="2026-12-02T10:00:00Z", custom_fields=[{"id": 111, "value": "ref-1"}]),
                           req(2, "open", updated="2026-12-01T10:00:00Z")], "meta": {"has_more": False}}
     st = json.loads(run_jq(prog, small)[1])
     check("order: unresolved first although older", [i["id"] for i in st["items"]] == ["1002", "1001"] and st["truncated"] is False, st)
@@ -105,7 +105,7 @@ def main():
     check("reference: kept as it is; a request that is not from the portal has no such field", one.get("reference") == "ref-1" and "reference" not in st["items"][0], st)
     # the field can be edited at the service desk: anything but a plain token is left out as a whole, and nothing else changes
     def row(value, where="custom_fields", program=prog):
-        rc, out, err = run_jq(program, {"requests": [req(1, "open", **{where: [{"id": 31750115749148, "value": value}]})]})
+        rc, out, err = run_jq(program, {"requests": [req(1, "open", **{where: [{"id": 111, "value": value}]})]})
         return json.loads(out)["items"][0] if rc == 0 else {"failed": err}
     pattern = oas["components"]["schemas"]["RequestListItem"]["properties"]["reference"]["pattern"]
     check("reference: the schema's pattern is the program's", pattern == "^[A-Za-z0-9._-]{1,128}$" and prog.count("[A-Za-z0-9._-]{1,128}") == 1, pattern)
@@ -124,7 +124,7 @@ def main():
     check("PLANTED: without the pattern the checks above see the free text", loose != prog
           and all(row(bad[n], program=loose) != rest for n in ("spaces", "a line break", "a line break at the end", "129 characters")))
     # what one page costs in the object: subjects of 60 characters, every request from the portal
-    many = json.loads(run_jq(prog, {"requests": [req(i, custom_fields=[{"id": 31750115749148, "value": f"zr-{1767200000 + i}"}], subject="s" * 60) for i in range(100)]})[1])
+    many = json.loads(run_jq(prog, {"requests": [req(i, custom_fields=[{"id": 111, "value": f"zr-{1767200000 + i}"}], subject="s" * 60) for i in range(100)]})[1])
     size = lambda s: len(json.dumps(s, separators=(",", ":")))
     without = dict(many, items=[{k: v for k, v in i.items() if k != "reference"} for i in many["items"]])
     longest = dict(many, items=[dict(i, reference="x" * 128) for i in many["items"]])

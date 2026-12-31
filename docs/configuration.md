@@ -158,6 +158,7 @@ How it works: per organisation, in its namespace, one Kyverno `NamespacedDeletin
 - **The other copies go with their request.** A conversation, history or reply object is deleted only when a request copy with its `spec.request_id`, in the same namespace, exists and is closed past the period. The request copy is deleted after them, in a later run.
 - **Nothing is deleted when something is missing or unreadable**: a status, a time, the request copy, the right to list.
 - **A copy whose refresh is broken keeps the last status it read**: if the request was not closed then, the copy stays until the refresh works again.
+- **The list of an organisation's requests is not a copy of one request** (`ZendeskRequestOverview`): retention doesn't act on it. It shows what the service desk answers, closed requests included, and is rewritten at every read.
 - **A copy without a request copy stays.** To see how many there are, per namespace (name only the kinds that are installed):
 
 ```sh
@@ -173,8 +174,8 @@ kubectl get namespaceddeletingpolicies.policies.kyverno.io -A -o custom-columns=
 ```
 
   When `LAST_RUN` is older than two periods of `retention.schedule`, read the reason (`kubectl -n kyverno logs deploy/kyverno-cleanup-controller`, lines with `Failed to process request`), remove the cause, then start it again: `kubectl -n kyverno rollout restart deploy/kyverno-cleanup-controller`. A change of the policy's `spec` starts it again too.
-- Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`, or the install stops at the missing kind.
-- **Upgrading from 0.5.1 or earlier:** 0.5.1 has no retention; it applies from the first release that contains it, and it is on by default (12 months). That release needs **Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops at the missing kind.
+- Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`. Otherwise the install or update stops before it changes anything, with a message that names the missing kind and this setting.
+- **Upgrading from 0.6.0 or earlier:** retention starts with 0.7.0 and is on by default (12 months); earlier versions keep every copy. It needs **Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops, as above.
 
 ## Group and logging
 

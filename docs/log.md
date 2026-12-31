@@ -11,15 +11,16 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
-## 2026-12-26 — 0.6.0: two things to do before updating
+## 2026-12-31 — 0.7.0: two things to do before updating
 
-**Before updating from 0.5.1 or earlier:**
+**Before updating from 0.6.0 or earlier:**
 
 1. **Set your Zendesk numbers yourself** (`zendesk-kog`): `restDefinitions.request.referenceFieldId` and
    `requestKind.fieldId`, and `ticketFormId` if your requests use a form of your own. Earlier versions preset the
    ids of one Zendesk account.
 2. **Have Kyverno 1.19 or later, with the cleanup controller** (`zendesk-organisations`), or switch retention
-   off. On 1.16.0 the policies are accepted but never delete anything. Without the kind the update stops. With it, the cluster's copies of a request (with its conversation,
+   off. On 1.16.0 the policies are accepted but never delete anything. Without the kind the update is refused with a
+   message that says so. With it, the cluster's copies of a request (with its conversation,
    history and reply objects) are deleted 12 months after it was closed. Nothing in Zendesk is touched. Choose another period with
    `retention.afterClosed` (whole hours, e.g. `"17520h"`), or keep copies for ever with `retention.afterClosed: "0"`;
    per organisation: `organisations[].retention.afterClosed`.
@@ -35,15 +36,6 @@ The ticket form is not checked: left unset, new requests use the brand's default
 Retention is described in [configuration](./configuration.md#retention-of-the-platforms-copies-of-requests).
 Refusal messages of both charts no longer repeat the value they were given.
 
-## 2026-12-21 — the chart declares the oasgen-provider it needs
-
-`krateo.io/requires-oasgen-provider: ">= 1.17.0"`. Until now only the documentation named versions, so nothing that
-installs or tests the chart could read which oasgen-provider generates its kinds. The end-to-end
-suite now reads the version from the chart instead of naming its own (it ran 0.98.0), so what is declared is what is
-tested. The features the kinds use are older (the newest, `queries` on `correlation.observe`, is first in 0.78.0), but
-1.6.0, 1.9.0 and 1.12.0 changed how calls are sent and retried. The measurements on 0.80.0 and 0.82.0 in
-[api.md](api.md) are of `ZendeskRequest` alone. Annotations only: the rendered objects don't change.
-
 ## 2026-12-31 — a list of an organisation's requests
 
 Optional kind `ZendeskRequestOverview` (`restDefinitions.list`, off by default, byte-identical renders while off): ONE
@@ -52,6 +44,15 @@ from `GET /api/v2/organizations/{organization_id}/requests` ([api](./api.md#zend
 It reads one page, the 100 requests that changed last, and `status.total` and `status.truncated` say when the
 service desk holds more. A request filed from a portal keeps its reference (`items[].reference`).
 Only `organisations[].listReaderGroups` can read the list. Nothing to do before updating: no new required value.
+
+## 2026-12-21 — the chart declares the oasgen-provider it needs
+
+`krateo.io/requires-oasgen-provider: ">= 1.17.0"`. Until now only the documentation named versions, so nothing that
+installs or tests the chart could read which oasgen-provider generates its kinds. The end-to-end
+suite now reads the version from the chart instead of naming its own (it ran 0.98.0), so what is declared is what is
+tested. The features the kinds use are older (the newest, `queries` on `correlation.observe`, is first in 0.78.0), but
+1.6.0, 1.9.0 and 1.12.0 changed how calls are sent and retried. The measurements on 0.80.0 and 0.82.0 in
+[api.md](api.md) are of `ZendeskRequest` alone. Annotations only: the rendered objects don't change.
 
 ## 2026-12-19 — read a request's status and timing, as the end user
 

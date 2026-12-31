@@ -27,7 +27,13 @@
 
   "0" keeps copies for ever (nothing is rendered). The default is the top-level retention.afterClosed;
   an organisation can set its own in organisations[].retention.afterClosed.
+
+  A cluster without the Kyverno kind is refused here with a sentence that says what to do. An offline render (helm lint,
+  helm template) knows no cluster's kinds and goes on: it is recognised by apiregistration.k8s.io/v1, which every API
+  server serves and which is not in Helm's built-in list. No lookup, so no extra right.
 */ -}}
+{{- $apis := .Capabilities.APIVersions }}
+{{- $noKyvernoKind := and ($apis.Has "apiregistration.k8s.io/v1") (not ($apis.Has "policies.kyverno.io/v1beta1/NamespacedDeletingPolicy")) }}
 {{- $r := .Values.retention | default dict }}
 {{- $hours := "^([1-9][0-9]*h|0)$" }}
 {{- /* An empty string is refused: `default` would read it as unset and turn deletion on. */ -}}
@@ -67,6 +73,9 @@
 {{- $period := toString ($ro.afterClosed | default $defaultPeriod) }}
 {{- if not (regexMatch $hours $period) }}
 {{- fail (printf "organisation number %d: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
+{{- end }}
+{{- if and $noKyvernoKind (ne $period "0") }}
+{{- fail "retention needs the kind NamespacedDeletingPolicy (policies.kyverno.io/v1beta1), which this cluster does not serve: install Kyverno 1.19 or later with its cleanup controller, or set retention.afterClosed to \"0\" (and any organisations[].retention.afterClosed) to keep the copies" }}
 {{- end }}
 {{- if ne $period "0" }}
 {{- /* A time timestamp() can read. Anything else must read as "not past the period": an expression error on one object

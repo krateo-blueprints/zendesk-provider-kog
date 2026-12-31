@@ -176,3 +176,38 @@ tests:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
       - failedTemplate: {errorMessage: "retention.resourceVersion must be a Kubernetes API version such as v1alpha1"}
+
+  # a real cluster serves apiregistration.k8s.io/v1; an offline render has neither (every other test here)
+  - it: a cluster without the Kyverno kind is refused, saying which kind is missing and how to turn retention off
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, policies.kyverno.io/v1]}
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorPattern: "retention needs the kind NamespacedDeletingPolicy \\(policies.kyverno.io/v1beta1\\), which this cluster does not serve: .*set retention.afterClosed to .0."}
+
+  - it: a cluster without the Kyverno kind is refused when only an organisation's own period is set
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1]}
+    set:
+      retention: {afterClosed: "0"}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: 4380h}}
+    asserts:
+      - failedTemplate: {errorPattern: "retention needs the kind NamespacedDeletingPolicy"}
+
+  - it: a cluster without the Kyverno kind is fine with retention off
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1]}
+    set:
+      retention: {afterClosed: "0"}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: a cluster with the Kyverno kind gets the policy
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, policies.kyverno.io/v1beta1/NamespacedDeletingPolicy]}
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 3}

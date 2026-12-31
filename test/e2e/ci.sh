@@ -120,7 +120,7 @@ python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
 
 echo "== list case, restDefinitions.list.enabled"
 list_install() {
-  install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDefinitions.list.enabled=true "$@" || fail "helm upgrade list"
+  install --set restDefinitions.request.queue.fieldId=90000000000003 --set restDefinitions.list.enabled=true "$@" || fail "helm upgrade list"
   for crd in zendeskrequestoverviews zendeskrequestoverviewconfigurations; do
     for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
     K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
@@ -145,6 +145,10 @@ organisations:
     displayName: Example
     listReaderGroups: [desk-admins]
 YAML
+# this cluster has no Kyverno: with retention left on, the chart must say so itself, before anything is changed
+grep -v '^retention:' "$W/organisations.yaml" > "$W/organisations-retention-on.yaml"
+if out=$(helm upgrade --install zendesk-organisations "$W/zo" -n krateo-system -f "$W/organisations-retention-on.yaml" 2>&1); then fail "retention on without Kyverno was installed"; fi
+case "$out" in *"retention needs the kind NamespacedDeletingPolicy"*) echo "PASS retention on without Kyverno is refused with the chart's own sentence" ;; *) fail "retention on without Kyverno: another error: $out" ;; esac
 helm upgrade --install zendesk-organisations "$W/zo" -n krateo-system -f "$W/organisations.yaml" || fail "helm install zendesk-organisations"
 python3 -I test/e2e/cases.py list || { echo "::error::list case failed"; rc=1; }
 helm uninstall zendesk-organisations -n krateo-system --wait --timeout 3m || fail "helm uninstall zendesk-organisations"

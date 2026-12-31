@@ -63,7 +63,7 @@ configurationVersion: v1alpha1
 #   Per organisation: organisations[].retention.afterClosed.
 #   The other copies go with their request copy; one whose request copy is missing stays (docs/configuration.md counts them).
 # Needs Kyverno with the policies.kyverno.io NamespacedDeletingPolicy kind (the cleanup controller). Without it set
-# afterClosed to "0", or the install stops at the missing kind. When something is missing or unreadable nothing is deleted.
+# afterClosed to "0"; otherwise the install stops and says so. When something is missing or unreadable nothing is deleted.
 # Operating notes: Kyverno 1.19.2 may stop sweeping after a failed sweep. Watch status.lastExecutionTime of every policy: older than
 # three runs of its schedule means the policy has stopped; restart the cleanup controller. The objects are updated in place by helm
 # upgrade (test/e2e/retention_uid_upgrade.sh checks it); don't delete and create them again.

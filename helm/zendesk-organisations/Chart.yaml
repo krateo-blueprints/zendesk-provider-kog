@@ -8,7 +8,7 @@ description: >-
   kind. The token Secret is created by an administrator, once per organisation.
   Retention of copies of closed requests (on by default) needs Kyverno 1.19 or
   later with the cleanup controller (on 1.16.0 the policies are accepted but never
-  delete anything); without it set retention.afterClosed to "0". 0.5.1 has no retention.
+  delete anything); without it set retention.afterClosed to "0". Before 0.7.0 every copy was kept.
 type: application
 version: CHART_VERSION
 appVersion: CHART_VERSION
