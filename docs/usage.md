@@ -26,6 +26,10 @@ timestamp: 2026-12-17T00:00:00Z
 - Per organisation, an **end-user OAuth access token** for its support contact
   (authorization-code grant, scope `requests:read requests:write`). Never an admin, agent,
   API or `client_credentials` token.
+- For the list of all requests of an organisation (`organisations[].list`): the support contact may see the
+  organisation's requests. In Zendesk, open the contact's profile and set **Access** to **Can view tickets from user's
+  org**. Do it for every organisation when its contact is set up; with "own tickets only" the list holds only the
+  contact's own requests.
 - For token rotation: External Secrets Operator 2.x with its CRDs, and the identifier of
   the public OAuth client the tokens were authorized with.
 
@@ -127,6 +131,9 @@ with a line `[krateo-ref: <reference>]`.
 
 ## Day-two operations
 
+- **Match a list row with its own request.** `status.items[].reference` of the `ZendeskRequestOverview` equals `spec.krateo_reference` of
+  the `ZendeskRequest`, so the two are known to be one request before the `ZendeskRequest` has its number. Once it has
+  `status.id`, compare that with `items[].id`: the reference is a field people can edit in Zendesk, the number is not.
 - **Watch requests.** `kubectl get zendeskrequests -A` lists them; `status.html_url` is
   the request's end-user page in Zendesk. For per-request logging
   of one request, annotate that custom resource, not the chart:

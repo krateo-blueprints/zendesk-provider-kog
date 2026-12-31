@@ -8,6 +8,7 @@ ROOT=$PWD
 NS=zk-e2e
 # The version under test is the minimum the chart declares: a floor nobody has run is not a floor.
 OAS_VERSION=$(sed -nE 's/^ *krateo\.io\/requires-oasgen-provider: *">= ([0-9]+\.[0-9]+\.[0-9]+)" *$/\1/p' helm/zendesk-kog/Chart.yaml)
+OAS_VERSION=${E2E_OAS_VERSION:-$OAS_VERSION}   # another version, to prove the charts on it
 OCI=oci://ghcr.io/krateo-platformops/charts
 export KC="${KUBECONFIG:-$HOME/.kube/config}"
 export CTX="$(kubectl config current-context)"
@@ -56,6 +57,24 @@ wait_crd() {
   for _ in $(seq 1 90); do [ "$(crd_has_queue)" = "$1" ] && return 0; sleep 4; done
   echo "CRD never reached queue=$1"; return 1
 }
+# Every CRD of the group is served: its names are accepted and it is established. A CRD can exist and never be served.
+crds_served() {
+  for _ in $(seq 1 45); do
+    K get crd -o json | python3 -c '
+import sys, json
+n, bad = 0, []
+for d in json.load(sys.stdin)["items"]:
+    if d["spec"]["group"] != "zendesk.ogen.krateo.io": continue
+    n += 1
+    c = {x["type"]: x for x in d.get("status", {}).get("conditions", [])}
+    for t in ("NamesAccepted", "Established"):
+        if c.get(t, {}).get("status") != "True": bad.append("%s %s=%s %s" % (d["metadata"]["name"], t, c.get(t, {}).get("status"), c.get(t, {}).get("message")))
+print("\n".join(bad) or "%d CRDs of the group, all accepted and established" % n)
+sys.exit(1 if bad or n < int(sys.argv[1]) else 0)' "$1" > "$W/crds.txt" && { cat "$W/crds.txt"; return 0; }
+    sleep 4
+  done
+  cat "$W/crds.txt"; return 1
+}
 wait_rdc() {
   for _ in $(seq 1 90); do K -n krateo-system get deploy -o name 2>/dev/null | grep -qi zendeskrequest && break; sleep 4; done
   K -n krateo-system get deploy | grep -i zendesk
@@ -71,7 +90,13 @@ for crd in zendeskrequestconversations zendeskrequestreplies zendeskrequesthisto
   for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
   K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
 done
+crds_served 8 || fail "a CRD of the group is not served"
 wait_rdc || fail "request controller not rolled out"
+
+# the list kind is off unless asked for
+if K get crd zendeskrequestoverviews.zendesk.ogen.krateo.io >/dev/null 2>&1 || [ -n "$(K -n krateo-system get restdefinitions.ogen.krateo.io -o name | grep -e '-list$')" ]; then
+  fail "the list kind exists although restDefinitions.list.enabled was not set"
+fi
 
 # every case but cap, derived from cases.py itself so a new case is never silently skipped
 NAMES=$(python3 -I - <<PY
@@ -92,6 +117,38 @@ echo "== cap case, listMaxPages=2"
 install --set restDefinitions.request.queue.fieldId=90000000000003 --set restDefinitions.request.listMaxPages=2 || fail "helm upgrade listMaxPages"
 sleep 20; wait_rdc || fail "controller not rolled out after listMaxPages"
 python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
+
+echo "== list case, restDefinitions.list.enabled"
+list_install() {
+  install --set restDefinitions.request.queue.fieldId=31750999999001 --set restDefinitions.list.enabled=true "$@" || fail "helm upgrade list"
+  for crd in zendeskrequestoverviews zendeskrequestoverviewconfigurations; do
+    for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
+    K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
+  done
+  crds_served 10 || fail "a CRD of the group is not served, with the list kind"
+  wait_rdc || fail "controllers not rolled out with the list kind"
+}
+list_install
+# the second chart, as an organisation is set up: it makes the Configuration, the list object and its Role
+K create namespace zk-list || fail "namespace zk-list"
+K -n zk-list create secret generic zendesk-request-token --from-literal=access_token=fake-token-for-fake-zendesk || fail "fake token, zk-list"
+cp -R helm/zendesk-organisations "$W/zo" && sed -i 's/CHART_VERSION/0.0.0-e2e/g' "$W/zo/Chart.yaml"
+cat > "$W/organisations.yaml" <<YAML
+retention: {afterClosed: "0"}   # its policies need Kyverno, which this cluster has not
+organisations:
+  - name: example
+    namespace: zk-list
+    tokenSecretRef: {name: zendesk-request-token}
+    requesterGroups: [desk-people]
+    list: true
+    organizationId: 7001
+    displayName: Example
+    listReaderGroups: [desk-admins]
+YAML
+helm upgrade --install zendesk-organisations "$W/zo" -n krateo-system -f "$W/organisations.yaml" || fail "helm install zendesk-organisations"
+python3 -I test/e2e/cases.py list || { echo "::error::list case failed"; rc=1; }
+helm uninstall zendesk-organisations -n krateo-system --wait --timeout 3m || fail "helm uninstall zendesk-organisations"
+[ -z "$(K get zendeskrequestoverviews.zendesk.ogen.krateo.io -A -o name)" ] || fail "a list object is left after the uninstall"
 
 crd_status_has_queue() {
   K get crd zendeskrequests.zendesk.ogen.krateo.io -o json | python3 -c '

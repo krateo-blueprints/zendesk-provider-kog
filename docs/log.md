@@ -44,6 +44,15 @@ tested. The features the kinds use are older (the newest, `queries` on `correlat
 1.6.0, 1.9.0 and 1.12.0 changed how calls are sent and retried. The measurements on 0.80.0 and 0.82.0 in
 [api.md](api.md) are of `ZendeskRequest` alone. Annotations only: the rendered objects don't change.
 
+## 2026-12-31 — a list of an organisation's requests
+
+Optional kind `ZendeskRequestOverview` (`restDefinitions.list`, off by default, byte-identical renders while off): ONE
+read-only object per organisation whose status mirrors the organisation's requests as its support contact may see them,
+from `GET /api/v2/organizations/{organization_id}/requests` ([api](./api.md#zendeskrequestoverview-zendeskogenkrateioiov1alpha1)).
+It reads one page, the 100 requests that changed last, and `status.total` and `status.truncated` say when the
+service desk holds more. A request filed from a portal keeps its reference (`items[].reference`).
+Only `organisations[].listReaderGroups` can read the list. Nothing to do before updating: no new required value.
+
 ## 2026-12-19 — read a request's status and timing, as the end user
 
 Optional kind `ZendeskRequestHistory` (`restDefinitions.history`, off by default, byte-identical renders while
