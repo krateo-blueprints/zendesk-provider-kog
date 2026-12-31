@@ -88,7 +88,7 @@
           "retention": {
             "type": "object",
             "additionalProperties": false,
-            "description": "This organisation's own period for copies of its support requests; overrides retention.afterClosed.",
+            "description": "The same for this organisation: afterClosed \"0\" is the only accepted value until 0.7.0.",
             "properties": {
               "afterClosed": {
                 "type": "string"
@@ -146,26 +146,7 @@
       "properties": {
         "afterClosed": {
           "type": "string",
-          "description": "Whole hours after the last change (updated_at) of a request that is solved or closed, not after the closing itself, for example 8760h. \"0\" keeps copies for ever. The form is checked by the template, which refuses a wrong one without repeating it."
-        },
-        "schedule": {
-          "type": "string",
-          "description": "Five-field cron expression of the clean-up."
-        },
-        "resourceVersion": {
-          "type": "string"
-        },
-        "cleanupController": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "serviceAccount": {
-              "type": "string"
-            },
-            "namespace": {
-              "type": "string"
-            }
-          }
+          "description": "\"0\" keeps every copy, and is the only accepted value until 0.7.0. Checked by the template, which refuses another without repeating it."
         }
       }
     }
