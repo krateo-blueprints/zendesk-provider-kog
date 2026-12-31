@@ -141,25 +141,13 @@ Zendesk invalidates the previous pair on every refresh. Because the `ExternalSec
 into the administrator's Secret and retains it, deleting it (or uninstalling the chart)
 leaves the Secret and its tokens in place.
 
-### Retention of the platform's copies of requests
+### Copies of requests are kept
 
-A `ZendeskRequest` (and, where an organisation uses it, its history object) is a copy kept on the platform. `zendesk-organisations` deletes these copies a set time after the request is **solved or closed**. The time is counted from the **last change** (`updated_at`) of a solved or closed request, not from the closing itself: a later change moves it, so a copy is deleted later rather than earlier. It starts again if the request is reopened.
+A `ZendeskRequest`, and the history, conversation and reply objects of organisations that use them, are copies kept on the platform. They stay until somebody deletes them; that removes the Kubernetes object only, the ticket at Zendesk is not touched.
 
-| Setting | Meaning |
-|---|---|
-| `retention.afterClosed` | Whole hours, default `8760h` (12 months). `"0"` keeps copies for ever. Written as a string. |
-| `organisations[].retention.afterClosed` | The same, for one organisation; overrides the default. |
-| `retention.schedule` | Cron expression of the clean-up, default `17 3 * * *`. |
-| `retention.resourceVersion`, `retention.cleanupController` | The served version of the copy kinds, and the service account (default `kyverno/kyverno-cleanup-controller`) that is given the rights below. |
+Deleting copies a set time after the request was closed comes with 0.7.0. Until then `retention.afterClosed` and `organisations[].retention.afterClosed` accept only `"0"` (the default, keeps every copy), and any other value is refused.
 
-How it works: per organisation, in its namespace, one Kyverno `NamespacedDeletingPolicy` per copy kind (`policies.kyverno.io/v1beta1`; it needs Kyverno with the cleanup controller), and a `Role` that gives the cleanup controller exactly `list` and `delete` on those kinds in that namespace.
-
-- **The ticket at Zendesk is not touched.** The kinds have no delete verb: deleting a `ZendeskRequest` only releases its finalizer and never calls Zendesk, and a test keeps it so. Zendesk keeps its own copy by its own rules, set in Zendesk.
-- **Nothing is deleted when a time is missing or unreadable.** Each condition first checks that the status and the time exist, and an expression that cannot be evaluated makes Kyverno skip the object.
-- **A request that is never closed stays.**
-- **Conversation and reply copies are not covered yet.** They carry no request status and nothing links them to the request object, so a clock of their own would delete the thread of a request that is still open. They stay until they can follow their request (an owner reference set by whoever creates them, or a lookup of the request).
-- Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`, or the install stops at the missing kind.
-- **Upgrading from 0.5.1 or earlier:** 0.5.1 has no retention; it applies from the first release that contains it, and it is on by default (12 months). That release needs **Kyverno 1.16.0 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). The version is read from Kyverno's CRDs, not run. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops at the missing kind.
+- **Upgrading from 0.5.1 or earlier:** nothing to do. No copy is deleted, as before, and nothing more has to be installed.
 
 ## Group and logging
 

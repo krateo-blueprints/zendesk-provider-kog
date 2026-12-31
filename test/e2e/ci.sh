@@ -132,7 +132,6 @@ K create namespace zk-list || fail "namespace zk-list"
 K -n zk-list create secret generic zendesk-request-token --from-literal=access_token=fake-token-for-fake-zendesk || fail "fake token, zk-list"
 cp -R helm/zendesk-organisations "$W/zo" && sed -i 's/CHART_VERSION/0.0.0-e2e/g' "$W/zo/Chart.yaml"
 cat > "$W/organisations.yaml" <<YAML
-retention: {afterClosed: "0"}   # its policies need Kyverno, which this cluster has not
 organisations:
   - name: example
     namespace: zk-list
