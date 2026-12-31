@@ -100,9 +100,35 @@ def main():
     check("order: unresolved first although older", [i["id"] for i in st["items"]] == ["1002", "1001"] and st["truncated"] is False, st)
     one = st["items"][1]
     check("fields: exactly the documented ones, and they are what the OAS declares",
-          set(one) == {"id", "subject", "status", "priority", "createdAt", "updatedAt", "fromPortal"} == set(oas["components"]["schemas"]["RequestListItem"]["properties"]), one)
-    check("fromPortal: true with the portal's reference, false without, and the reference itself is not kept",
-          one["fromPortal"] is True and st["items"][0]["fromPortal"] is False and "ref-1" not in json.dumps(st), st)
+          set(one) == {"id", "subject", "status", "priority", "createdAt", "updatedAt", "fromPortal", "reference"} == set(oas["components"]["schemas"]["RequestListItem"]["properties"]), one)
+    check("fromPortal: true with the portal's reference, false without", one["fromPortal"] is True and st["items"][0]["fromPortal"] is False, st)
+    check("reference: kept as it is; a request that is not from the portal has no such field", one.get("reference") == "ref-1" and "reference" not in st["items"][0], st)
+    # the field can be edited at the service desk: anything but a plain token is left out as a whole, and nothing else changes
+    def row(value, where="custom_fields", program=prog):
+        rc, out, err = run_jq(program, {"requests": [req(1, "open", **{where: [{"id": 31750115749148, "value": value}]})]})
+        return json.loads(out)["items"][0] if rc == 0 else {"failed": err}
+    pattern = oas["components"]["schemas"]["RequestListItem"]["properties"]["reference"]["pattern"]
+    check("reference: the schema's pattern is the program's", pattern == "^[A-Za-z0-9._-]{1,128}$" and prog.count("[A-Za-z0-9._-]{1,128}") == 1, pattern)
+    rest = {k: v for k, v in row("x").items() if k != "reference"}
+    good = ["zr-1767200000", "7b1f6c1e-1d1a-4a43-9d4e-5f1c2f7a9a01", "a", "x" * 128]
+    for where in ("custom_fields", "fields"):
+        check(f"reference: a plain token in {where} is kept (the portal's form, a uid, 1 and 128 characters)",
+              [row(v, where) for v in good] == [dict(rest, reference=v) for v in good], [row(v, where) for v in good])
+    bad = {"spaces": "please call me back", "a line break": "zr-1\nzr-2", "a line break at the end": "zr-1\n", "129 characters": "x" * 129,
+           "an address": "someone@example.com", "a number": 42, "true": True, "a list": ["zr-1"], "an object": {"a": "zr-1"}}
+    for name, v in bad.items():
+        check(f"reference: {name} is left out, every other field stays, fromPortal stays true", row(v) == rest and rest["fromPortal"] is True, row(v))
+    for name, v in (("null", None), ("empty", "")):
+        check(f"reference: {name}: no reference, not from the portal", row(v) == dict(rest, fromPortal=False), row(v))
+    loose = re.sub(r'test\("[^"]*"\)', "true", prog)
+    check("PLANTED: without the pattern the checks above see the free text", loose != prog
+          and all(row(bad[n], program=loose) != rest for n in ("spaces", "a line break", "a line break at the end", "129 characters")))
+    # what one page costs in the object: subjects of 60 characters, every request from the portal
+    many = json.loads(run_jq(prog, {"requests": [req(i, custom_fields=[{"id": 31750115749148, "value": f"zr-{1767200000 + i}"}], subject="s" * 60) for i in range(100)]})[1])
+    size = lambda s: len(json.dumps(s, separators=(",", ":")))
+    without = dict(many, items=[{k: v for k, v in i.items() if k != "reference"} for i in many["items"]])
+    longest = dict(many, items=[dict(i, reference="x" * 128) for i in many["items"]])
+    check(f"status size, 100 rows: {size(many)} bytes, without references {size(without)}, with the longest ones {size(longest)}", size(longest) < 50000)
     # total and truncated follow what the service desk says, not only what was read
     page = [req(i) for i in range(100)]
     for name, body, want in (

@@ -302,7 +302,7 @@ status:
   truncated: false    # true: the service desk holds more than items
   items:
     - {id: "1042", subject: "Volume stuck", status: open, priority: high, createdAt: "2026-12-12T08:01:10Z", updatedAt: "2026-12-12T10:44:31Z", fromPortal: false}
-    - {id: "1051", subject: "More quota", status: solved, priority: null, createdAt: "2026-12-10T09:00:00Z", updatedAt: "2026-12-11T09:30:00Z", fromPortal: true}
+    - {id: "1051", subject: "More quota", status: solved, priority: null, createdAt: "2026-12-10T09:00:00Z", updatedAt: "2026-12-11T09:30:00Z", fromPortal: true, reference: "zr-1765357200"}
 ```
 
 | Field of an item | Why it is kept |
@@ -311,7 +311,8 @@ status:
 | `subject` | tells a person which request it is |
 | `status`, `priority` | shown, filtered and counted |
 | `createdAt`, `updatedAt` | shown, sorted by, and counted per period |
-| `fromPortal` | whether it was filed from a portal (it carries the "Krateo reference"); the reference itself is not kept |
+| `fromPortal` | whether it was filed from a portal (it carries the "Krateo reference") |
+| `reference` | optional: that reference, so a row and its own `ZendeskRequest` (`spec.krateo_reference`) are known to be one request, also before the `ZendeskRequest` has its `status.id`. Only a value that matches `^[A-Za-z0-9._-]{1,128}$`; any other is left out as a whole, and `fromPortal` stays true |
 
 No description, comment, requester, collaborator, address, channel or form is kept.
 

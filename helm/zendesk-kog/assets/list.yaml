@@ -49,6 +49,11 @@ components:
         fromPortal:
           type: boolean
           description: True when the request carries the portal's reference, so it was filed from a portal.
+        reference:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,128}$'
+          description: The portal's reference of the request (spec.krateo_reference of its ZendeskRequest). Absent when the request has none,
+            or when the value is not a plain token of at most 128 characters.
     RequestList:
       type: object
       properties:

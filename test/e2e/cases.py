@@ -613,6 +613,16 @@ def list_case(name):
     t.checks["items hold exactly the documented fields"] = all(
         set(i) | {"priority"} == {"id", "subject", "status", "priority", "createdAt", "updatedAt", "fromPortal"} for i in st.get("items") or [{}])
 
+    # the portal's reference: a plain token is kept, a free text is left out with everything else in place, nothing for the others
+    admin("POST", "/_admin/reset", {"fill": 4, "refs": {"0": "zr-1767200000", "1": "please call me back", "2": "x" * 129}})
+    want = {"1000": (True, "zr-1767200000"), "1001": (True, None), "1002": (True, None), "1003": (False, None)}
+    rows = lambda st: {i["id"]: (i.get("fromPortal"), i.get("reference")) for i in st.get("items") or []}
+    o, st, c = t.until(lambda o, st, c: rows(st) == want and (c.get("Ready") or {}).get("status") == "True")
+    t.seen["reference"] = rows(st)
+    t.checks["reference: kept, left out, or not there, and Ready"] = rows(st) == want and (c.get("Ready") or {}).get("status") == "True"
+    t.checks["reference: the rows without one have their other fields"] = len(st.get("items") or []) == 4 and all(
+        i.get("subject") and i.get("status") and i.get("createdAt") and i.get("updatedAt") for i in st["items"])
+
     (o, st, c), ok = t.read((100, 250, True, 100), fill=250)
     t.checks["250 requests: 100 listed, total 250, truncated"] = ok
     # request n changed n minutes after the first, so the page must hold 1150..1249, open ones first

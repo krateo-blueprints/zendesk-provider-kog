@@ -129,6 +129,9 @@ with a line `[krateo-ref: <reference>]`.
 
 ## Day-two operations
 
+- **Match a list row with its own request.** `status.items[].reference` of the `ZendeskRequestOverview` equals `spec.krateo_reference` of
+  the `ZendeskRequest`, so the two are known to be one request before the `ZendeskRequest` has its number. Once it has
+  `status.id`, compare that with `items[].id`: the reference is a field people can edit in Zendesk, the number is not.
 - **Watch requests.** `kubectl get zendeskrequests -A` lists them; `status.html_url` is
   the request's end-user page in Zendesk. For per-request logging
   of one request, annotate that custom resource, not the chart:

@@ -70,11 +70,14 @@ spec:
         # writes nothing. An empty list counts only when `requests` IS an array (and each element an object): anything else ends the
         # program (UnexpectedAnswer) and the previous status stays. The organisation is in the path; as a second layer, if the requests
         # carry more than one organisation number, or one has none, the program ends too (OrganizationNotVerified).
+        # reference: the portal reference as it is, so a row and its own ZendeskRequest can be told to be one request. A person can edit
+        # that field at the service desk: a value that is not a plain token is left out, never shortened and never an error.
         # total: how many requests the service desk says there are; null when it says there are more but not how many.
         responseTransform:
           inline: |-
             def epoch: (try (fromdateiso8601) catch null);
             def unresolved: ((.status // "") | IN("solved", "closed") | not);
+            def portal_values: [(.custom_fields // [])[], (.fields // [])[]] | map(select((.id | tostring) == "{{ $ref }}") | .value);
             . as $body
             | (try .requests catch null) as $raw
             | (if ($raw | type) == "array" and ($raw | all(type == "object")) then .
@@ -95,8 +98,8 @@ spec:
                   priority: .priority,
                   createdAt: .created_at,
                   updatedAt: .updated_at,
-                  fromPortal: ([(.custom_fields // [])[], (.fields // [])[]] | any((.id | tostring) == "{{ $ref }}" and .value != null and (.value | tostring) != ""))
-                })),
+                  fromPortal: (portal_values | any(. != null and tostring != ""))
+                } + (portal_values | map(select(type == "string" and test("\\A[A-Za-z0-9._-]{1,128}\\z"))) | if length > 0 then {reference: .[0]} else {} end))),
                 count: $kept,
                 total: (if $said > $read then $said elif $more then null else $read end),
                 truncated: ($more or $said > $kept or $read > $kept)
