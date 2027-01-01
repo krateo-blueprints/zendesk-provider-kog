@@ -9,8 +9,34 @@ tests:
     asserts:
       - hasDocuments: {count: 0}
 
-  - it: by default keeps copies 12 months after closing, one policy for the request kind
+  - it: by default nothing is deleted, whatever copies an organisation uses
     set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: retention without a period, or set to null, deletes nothing either
+    set:
+      retention: null
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: one organisation's own period deletes only that organisation's copies
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+        - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: 8760h}}
+    asserts:
+      - hasDocuments: {count: 3}
+      - equal: {path: metadata.namespace, value: zendesk-other}
+        documentIndex: 2
+
+  - it: a period of 12 months after closing gives one policy for the request kind
+    set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
@@ -31,6 +57,7 @@ tests:
 
   - it: gives the cleanup controller exactly list and delete on the copy kind, in this namespace only
     set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
@@ -49,6 +76,7 @@ tests:
 
   - it: a request is only deleted once closed, never when solved
     set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
@@ -61,6 +89,7 @@ tests:
 
   - it: conversation, history and reply copies go with their request, and the request waits for them
     set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
     asserts:
@@ -82,6 +111,7 @@ tests:
   # In a namespaced policy resource.List takes no namespace; a third argument compiles and then fails on every object.
   - it: no list names a namespace, and a time is only read when it is in the RFC 3339 form
     set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
     asserts:
@@ -115,6 +145,7 @@ tests:
 
   - it: a period of zero for one organisation keeps only that organisation's copies
     set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "0"}}
         - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}}
@@ -181,6 +212,7 @@ tests:
   - it: a cluster without the Kyverno kind is refused, saying which kind is missing and how to turn retention off
     capabilities: {apiVersions: [apiregistration.k8s.io/v1, policies.kyverno.io/v1]}
     set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
@@ -195,10 +227,9 @@ tests:
     asserts:
       - failedTemplate: {errorPattern: "retention needs the kind NamespacedDeletingPolicy"}
 
-  - it: a cluster without the Kyverno kind is fine with retention off
+  - it: a cluster without the Kyverno kind is fine with the default
     capabilities: {apiVersions: [apiregistration.k8s.io/v1]}
     set:
-      retention: {afterClosed: "0"}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
@@ -207,6 +238,7 @@ tests:
   - it: a cluster with the Kyverno kind gets the policy
     capabilities: {apiVersions: [apiregistration.k8s.io/v1, policies.kyverno.io/v1beta1/NamespacedDeletingPolicy]}
     set:
+      retention: {afterClosed: 8760h}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:

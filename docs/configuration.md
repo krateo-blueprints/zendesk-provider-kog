@@ -143,16 +143,26 @@ leaves the Secret and its tokens in place.
 
 ### Retention of the platform's copies of requests
 
-A `ZendeskRequest` and, where an organisation uses them, its conversation, history and reply objects are copies kept on the platform. `zendesk-organisations` deletes them a set time after the request was **closed**. A solved request can still be reopened, so it stays. An end user is given no closing time: the time is counted from the request's last change, which for a closed request is the closing.
+A `ZendeskRequest` and, where an organisation uses them, its conversation, history and reply objects are copies kept on the platform. By default all of them are kept. Once you write a period, `zendesk-organisations` deletes them that long after the request was **closed**. A solved request can still be reopened, so it stays. An end user is given no closing time: the time is counted from the request's last change, which for a closed request is the closing.
 
 | Setting | Meaning |
 |---|---|
-| `retention.afterClosed` | Whole hours, default `8760h` (12 months). `"0"` keeps copies for ever. Written as a string; an empty string is refused. |
-| `organisations[].retention.afterClosed` | The same, for one organisation; overrides the default. |
+| `retention.afterClosed` | Whole hours, for example `8760h` (12 months). `"0"`, the default, keeps copies for ever. Written as a string; an empty string is refused. |
+| `organisations[].retention.afterClosed` | The same, for one organisation; overrides the setting above. |
 | `retention.schedule` | Cron expression of the clean-up, default `17 3 * * *`. |
 | `retention.requestVersion`, `retention.resourceVersion`, `retention.cleanupController` | The served version of the request kind (`v2`) and of the other copy kinds (`v1alpha1`), and the service account (default `kyverno/kyverno-cleanup-controller`) that is given the rights below. |
 
-How it works: per organisation, in its namespace, one Kyverno `NamespacedDeletingPolicy` per copy kind (`policies.kyverno.io/v1beta1`; it needs Kyverno with the cleanup controller), and a `Role` that gives the cleanup controller exactly `list` and `delete` on those kinds in that namespace.
+**Before you write a period**, count what the first clean-up would delete: every copy that is already past it goes then, and a deleted copy can't be brought back. This only reads, and prints namespace, kind and number, or nothing when no copy is due (name only the kinds that are installed, and put your own period in `hours`):
+
+```sh
+kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.zendesk.ogen.krateo.io,zendeskrequesthistories.zendesk.ogen.krateo.io,zendeskrequestreplies.zendesk.ogen.krateo.io -A -o json |
+  jq -r --argjson hours 8760 '(now - $hours * 3600 | floor | todate) as $before | .items
+    | (map(select(.kind == "ZendeskRequest" and .status.status == "closed" and .status.updated_at != null and .status.updated_at < $before) | "\(.metadata.namespace)/\(.status.id)")) as $due
+    | map(select("\(.metadata.namespace)/\(if .kind == "ZendeskRequest" then .status.id else .spec.request_id end)" as $k | $due | index($k)))
+    | group_by([.metadata.namespace, .kind]) | .[] | "\(.[0].metadata.namespace) \(.[0].kind) \(length)"'
+```
+
+How it works, once a period is set: per organisation, in its namespace, one Kyverno `NamespacedDeletingPolicy` per copy kind (`policies.kyverno.io/v1beta1`; it needs Kyverno with the cleanup controller), and a `Role` that gives the cleanup controller exactly `list` and `delete` on those kinds in that namespace.
 
 - **Nothing at Zendesk is touched.** None of the kinds has a delete verb: deleting a copy only releases its finalizer and never calls Zendesk, and a test keeps it so. Zendesk keeps its own by its own rules, set in Zendesk.
 - **The other copies go with their request.** A conversation, history or reply object is deleted only when a request copy with its `spec.request_id`, in the same namespace, exists and is closed past the period. The request copy is deleted after them, in a later run.
@@ -174,8 +184,8 @@ kubectl get namespaceddeletingpolicies.policies.kyverno.io -A -o custom-columns=
 ```
 
   When `LAST_RUN` is older than two periods of `retention.schedule`, read the reason (`kubectl -n kyverno logs deploy/kyverno-cleanup-controller`, lines with `Failed to process request`), remove the cause, then start it again: `kubectl -n kyverno rollout restart deploy/kyverno-cleanup-controller`. A change of the policy's `spec` starts it again too.
-- Without the Kyverno kind on the cluster, set `retention.afterClosed` to `"0"`. Otherwise the install or update stops before it changes anything, with a message that names the missing kind and this setting.
-- **Upgrading from 0.6.0 or earlier:** retention starts with 0.7.0 and is on by default (12 months); earlier versions keep every copy. It needs **Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. Install Kyverno first, or set `retention.afterClosed` to `"0"`; otherwise the upgrade stops, as above.
+- **A period needs Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). Without the kind the install or update stops before it changes anything, with a message that names the missing kind and this setting. On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. With `"0"` Kyverno is not needed.
+- **Upgrading from 0.6.0 or earlier:** nothing to do. Every copy is kept, as before, until you write a period.
 
 ## Group and logging
 

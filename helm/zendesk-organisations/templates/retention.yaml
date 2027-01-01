@@ -25,8 +25,8 @@
 
   resource.List takes no namespace here: in a namespaced policy it reads the policy's own namespace.
 
-  "0" keeps copies for ever (nothing is rendered). The default is the top-level retention.afterClosed;
-  an organisation can set its own in organisations[].retention.afterClosed.
+  Deleting is off until somebody writes a period: "0", the default, keeps copies for ever (nothing is rendered). The
+  top-level retention.afterClosed is for every organisation; one can set its own in organisations[].retention.afterClosed.
 
   A cluster without the Kyverno kind is refused here with a sentence that says what to do. An offline render (helm lint,
   helm template) knows no cluster's kinds and goes on: it is recognised by apiregistration.k8s.io/v1, which every API
@@ -36,11 +36,11 @@
 {{- $noKyvernoKind := and ($apis.Has "apiregistration.k8s.io/v1") (not ($apis.Has "policies.kyverno.io/v1beta1/NamespacedDeletingPolicy")) }}
 {{- $r := .Values.retention | default dict }}
 {{- $hours := "^([1-9][0-9]*h|0)$" }}
-{{- /* An empty string is refused: `default` would read it as unset and turn deletion on. */ -}}
+{{- /* An empty string is refused: `default` would read it as unset, and an organisation that wrote it would get the period of all. */ -}}
 {{- if and (hasKey $r "afterClosed") (eq (toString $r.afterClosed) "") }}
 {{- fail "retention.afterClosed must not be empty: a whole number of hours such as 8760h, or 0 to keep copies" }}
 {{- end }}
-{{- $defaultPeriod := toString ($r.afterClosed | default "8760h") }}
+{{- $defaultPeriod := toString ($r.afterClosed | default "0") }}
 {{- if not (regexMatch $hours $defaultPeriod) }}
 {{- fail "retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" }}
 {{- end }}

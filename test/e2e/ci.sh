@@ -134,7 +134,6 @@ K create namespace zk-list || fail "namespace zk-list"
 K -n zk-list create secret generic zendesk-request-token --from-literal=access_token=fake-token-for-fake-zendesk || fail "fake token, zk-list"
 cp -R helm/zendesk-organisations "$W/zo" && sed -i 's/CHART_VERSION/0.0.0-e2e/g' "$W/zo/Chart.yaml"
 cat > "$W/organisations.yaml" <<YAML
-retention: {afterClosed: "0"}   # its policies need Kyverno, which this cluster has not
 organisations:
   - name: example
     namespace: zk-list
@@ -145,8 +144,8 @@ organisations:
     displayName: Example
     listReaderGroups: [desk-admins]
 YAML
-# this cluster has no Kyverno: with retention left on, the chart must say so itself, before anything is changed
-grep -v '^retention:' "$W/organisations.yaml" > "$W/organisations-retention-on.yaml"
+# this cluster has no Kyverno: with a period set, the chart must say so itself, before anything is changed
+{ echo 'retention: {afterClosed: 8760h}'; cat "$W/organisations.yaml"; } > "$W/organisations-retention-on.yaml"
 if out=$(helm upgrade --install zendesk-organisations "$W/zo" -n krateo-system -f "$W/organisations-retention-on.yaml" 2>&1); then fail "retention on without Kyverno was installed"; fi
 case "$out" in *"retention needs the kind NamespacedDeletingPolicy"*) echo "PASS retention on without Kyverno is refused with the chart's own sentence" ;; *) fail "retention on without Kyverno: another error: $out" ;; esac
 helm upgrade --install zendesk-organisations "$W/zo" -n krateo-system -f "$W/organisations.yaml" || fail "helm install zendesk-organisations"

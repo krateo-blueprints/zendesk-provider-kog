@@ -11,19 +11,11 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
-## 2026-12-31 — 0.7.0: two things to do before updating
+## 2027-01-01 — 0.7.0: set your own Zendesk numbers; copies of closed requests can be deleted after a set time
 
-**Before updating from 0.6.0 or earlier:**
-
-1. **Set your Zendesk numbers yourself** (`zendesk-kog`): `restDefinitions.request.referenceFieldId` and
-   `requestKind.fieldId`, and `ticketFormId` if your requests use a form of your own. Earlier versions preset the
-   ids of one Zendesk account.
-2. **Have Kyverno 1.19 or later, with the cleanup controller** (`zendesk-organisations`), or switch retention
-   off. On 1.16.0 the policies are accepted but never delete anything. Without the kind the update is refused with a
-   message that says so. With it, the cluster's copies of a request (with its conversation,
-   history and reply objects) are deleted 12 months after it was closed. Nothing in Zendesk is touched. Choose another period with
-   `retention.afterClosed` (whole hours, e.g. `"17520h"`), or keep copies for ever with `retention.afterClosed: "0"`;
-   per organisation: `organisations[].retention.afterClosed`.
+**Before updating from 0.6.0 or earlier, set your Zendesk numbers yourself** (`zendesk-kog`):
+`restDefinitions.request.referenceFieldId` and `requestKind.fieldId`, and `ticketFormId` if your requests use a form of
+your own. Earlier versions preset the ids of one Zendesk account.
 
 The three numbers now default to `0`, `0` and `null`; `ticketFormId` accepts `0`, which means the brand's default
 form like `null`. Without the two field ids the update is refused and nothing changes:
@@ -33,7 +25,12 @@ form like `null`. Without the two field ids the update is refused and nothing ch
 
 The ticket form is not checked: left unset, new requests use the brand's default form.
 
-Retention is described in [configuration](./configuration.md#retention-of-the-platforms-copies-of-requests).
+**New, off by default** (`zendesk-organisations`): `retention.afterClosed` deletes the cluster's copies of a request (with its
+conversation, history and reply objects) a set time after it was closed, for every organisation or for one
+(`organisations[].retention.afterClosed`). Nothing in Zendesk is touched. An update deletes nothing: every copy is kept until
+somebody writes a period. A period needs Kyverno 1.19 or later with the cleanup controller; on 1.16.0 the policies are
+accepted but never delete anything. See [configuration](./configuration.md#retention-of-the-platforms-copies-of-requests).
+
 Refusal messages of both charts no longer repeat the value they were given.
 
 ## 2026-12-31 — a list of an organisation's requests

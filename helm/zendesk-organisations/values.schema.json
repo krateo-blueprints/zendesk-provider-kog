@@ -146,7 +146,7 @@
       "properties": {
         "afterClosed": {
           "type": "string",
-          "description": "Whole hours after a request was closed (counted from its last change, which for a closed request is the closing), for example 8760h. \"0\" keeps copies for ever. The form is checked by the template, which refuses a wrong one without repeating it."
+          "description": "Whole hours after a request was closed (counted from its last change, which for a closed request is the closing), for example 8760h. \"0\", the default, keeps copies for ever: nothing is deleted until a period is written. The form is checked by the template, which refuses a wrong one without repeating it."
         },
         "schedule": {
           "type": "string",
