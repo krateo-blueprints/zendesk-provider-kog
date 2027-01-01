@@ -1,4 +1,4 @@
-# Publishes this repo's charts (zendesk-kog and zendesk-organisations) on a release tag, through the
+# Publishes this repo's charts (zendesk-kog, zendesk-organisations-crd and zendesk-organisations) on a release tag, through the
 # org-wide reusable release-oci, which does all of it in one call (krateo-blueprints/charts repository
 # standard R5):
 #   - before anything is pushed: the chart-referenced image gate, the org's release-preflight (a plain
@@ -8,11 +8,11 @@
 #   - an anonymous read-back of every pushed chart, which must match the repository's visibility.
 #
 # This file supplies the triggers, our OCI path, the channel and two checks the shared workflow does not
-# make: the commit being released passed the chart checks, and the packages are exactly our two charts.
+# make: the commit being released passed the chart checks, and the packages are exactly our three charts.
 #
-# The published version is the tag, nothing else: both Chart.yaml files carry the CHART_VERSION
+# The published version is the tag, nothing else: every Chart.yaml carries the CHART_VERSION
 # placeholder in version and appVersion, which release-oci stamps from the tag (or from chart_version on a
-# dispatch). Every release publishes both charts at that version.
+# dispatch). Every release publishes all three charts at that version.
 #
 # oci_repo is set explicitly: the shared default is krateo-platformops/charts. secrets.GITHUB_TOKEN is
 # implicit and caller-scoped; `secrets: inherit` would not work cross-org and is not used.
@@ -105,7 +105,7 @@ jobs:
 
   # release-oci discovers what to publish from the repository layout, so a chart that discovery missed
   # would be missing from the push and nothing would fail. This names the set: the packages it built (the
-  # release-oci-charts artifact, uploaded in a dry run too) must be exactly our two charts at the release
+  # release-oci-charts artifact, uploaded in a dry run too) must be exactly our three charts at the release
   # version. In a real release this runs after the push, so it reports a wrong set rather than preventing
   # it; the dry run that rehearses a workflow change is where it prevents one.
   packages-are-our-charts:
@@ -122,16 +122,16 @@ jobs:
         with:
           name: release-oci-charts
           path: built
-      - name: The packages are exactly zendesk-kog and zendesk-organisations at this version
+      - name: The packages are exactly zendesk-kog, zendesk-organisations and zendesk-organisations-crd at this version
         run: |
           set -euo pipefail
-          want="zendesk-kog-${VERSION}.tgz zendesk-organisations-${VERSION}.tgz"
-          got="$(find built -maxdepth 1 -type f -name '*.tgz' -exec basename {} \; | sort | tr '\n' ' ' | sed 's/ $//')"
+          want="$(printf '%s\n' "zendesk-kog-${VERSION}.tgz" "zendesk-organisations-${VERSION}.tgz" "zendesk-organisations-crd-${VERSION}.tgz" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+          got="$(find built -maxdepth 1 -type f -name '*.tgz' -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
           if [ "$got" != "$want" ]; then
             echo "::error::release-oci built '${got}', expected exactly '${want}'"
             exit 1
           fi
-          for name in zendesk-kog zendesk-organisations; do
+          for name in zendesk-kog zendesk-organisations zendesk-organisations-crd; do
             meta="$(helm show chart "built/${name}-${VERSION}.tgz")"
             n="$(sed -n 's/^name: //p' <<< "$meta")"; v="$(sed -n 's/^version: //p' <<< "$meta" | tr -d '"')"
             if [ "$n" != "$name" ] || [ "$v" != "$VERSION" ]; then

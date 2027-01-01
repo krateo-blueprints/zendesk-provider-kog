@@ -378,6 +378,44 @@ def queue_case(name):
 
 
 
+CATEGORY_FIELD, SUBCATEGORY_FIELD = 90000000000004, 90000000000005   # install with category.fieldId / subcategory.fieldId = these
+
+
+def category_case(name):
+    """Needs the chart installed with queue, category and subcategory field ids. Four CRs: all three values, a category
+    alone, none, and a category the dropdown does not have, which is refused and stored nowhere."""
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    admin("POST", "/_admin/reset", {"fill": 20, "force_cursor": FORCE,
+                                    "options": {str(CATEGORY_FIELD): ["network", "content"], str(SUBCATEGORY_FIELD): ["dns"]}})
+    want = {"cat-all": {"queue": "network-support", "category": "network", "subcategory": "dns"},
+            "cat-only": {"category": "content"}, "cat-none": {}}
+    ids = {QUEUE_FIELD: "queue", CATEGORY_FIELD: "category", SUBCATEGORY_FIELD: "subcategory"}
+    checks = {}
+    for n, values in want.items():
+        cr(n, "tok-" + n, **values)
+        o, c = settle(n, True)
+        checks[n + "_ready"] = (c.get("Ready") or {}).get("status") == "True"
+    cr("cat-unknown", "tok-cat-unknown", category="no-such-category")
+    o, c = settle("cat-unknown", False)
+    _, _, posts = calls()
+    sent = {}
+    for p in posts:
+        fields = ((p.get("body") or {}).get("request") or {}).get("custom_fields", [])
+        for n in [*want, "cat-unknown"]:
+            if any(f.get("value") == "tok-" + n for f in fields):
+                sent.setdefault(n, []).append({ids[f["id"]]: f["value"] for f in fields if f.get("id") in ids})
+    for n, values in want.items():
+        checks[n + "_sent_once"] = sent.get(n) == [values]
+    checks["unknown_was_sent"] = bool(sent.get("cat-unknown")) and sent["cat-unknown"][0] == {"category": "no-such-category"}
+    checks["unknown_not_ready"] = (c.get("Ready") or {}).get("status") != "True"
+    checks["unknown_not_stored"] = stored_copies("tok-cat-unknown") == 0
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    res = {"case": name, "sent": sent, "unknown": {t: [x.get("reason"), x.get("message")] for t, x in c.items()},
+           "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    return res["pass"]
+
+
 # ---- the conversation and reply kinds (chart installed with restDefinitions.conversation / .reply enabled) ----
 CRED_HEADERS = {"cookie", "x-api-key", "proxy-authorization"}
 WIRE_REQUEST = 1000   # the fake's first seeded request id
@@ -733,7 +771,7 @@ def history_case(name):
     return res["pass"]
 
 
-SPECIAL = {"queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
+SPECIAL = {"queue": queue_case, "category": category_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
            "revoked-delete": token_case, "forbidden-delete": forbidden_delete,
            "conversation": conversation_case, "history": history_case, "reply": reply_case, "reply-lost": reply_lost_case}
 

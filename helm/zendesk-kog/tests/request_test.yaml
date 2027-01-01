@@ -215,7 +215,7 @@ tests:
       - template: templates/rd-request.yaml
         equal:
           path: spec.resource.excludedSpecFields
-          value: [queue]
+          value: [queue, category, subcategory]
       - template: templates/configmaps.yaml
         matchRegex:
           path: data["request.yaml"]
@@ -234,7 +234,7 @@ tests:
       - template: templates/rd-request.yaml
         equal:
           path: spec.resource.excludedSpecFields
-          value: [queue]
+          value: [queue, category, subcategory]
       - template: templates/rd-request.yaml
         contains:
           path: spec.resource.additionalStatusFields
@@ -293,8 +293,79 @@ tests:
           path: data["request.yaml"]
           pattern: "- description\\n      - queue"
       - template: templates/rd-request.yaml
-        notExists:
+        equal:
           path: spec.resource.excludedSpecFields
+          value: [category, subcategory]
+
+  - it: category and subcategory are sent like queue, each only when the CR has a value, and not read back
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.referenceFieldId: 111
+      restDefinitions.request.requestKind: {fieldId: 222, values: {bug: b_tag, feature: f_tag}}
+      restDefinitions.request.queue.fieldId: 444
+      restDefinitions.request.category.fieldId: 555
+      restDefinitions.request.subcategory.fieldId: 666
+    asserts:
+      - equal:
+          path: spec.resource.verbsDescription[0].requestTransform.inline
+          value: |-
+            {request: (
+              {
+                comment: {body: .description},
+                custom_fields: ([
+                  {id: 111, value: .krateo_reference},
+                  {id: 222, value: ({"Bug":"b_tag","FeatureRequest":"f_tag"}[.kind // "Bug"])}
+                ]
+                  + (if (.queue // "") != "" then [{id: 444, value: .queue}] else [] end)
+                  + (if (.category // "") != "" then [{id: 555, value: .category}] else [] end)
+                  + (if (.subcategory // "") != "" then [{id: 666, value: .subcategory}] else [] end))
+              }
+              + (if (.subject // "") != "" then {subject: ("" + .subject)} else {} end)
+              + (if (.priority // "") != "" then {priority: .priority} else {} end)
+              + {}
+            )}
+      - notExists:
+          path: spec.resource.excludedSpecFields
+      - notMatchRegex:
+          path: spec.resource.verbsDescription[0].correlation.observe.responseTransform.inline
+          pattern: category
+
+  - it: a category alone leaves queue and subcategory out of the CRD, and the status fields stay those of 0.7.0 (they can only grow, so one more would bar the way back)
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.category.fieldId: 555
+    asserts:
+      - equal:
+          path: spec.resource.excludedSpecFields
+          value: [queue, subcategory]
+      - equal:
+          path: spec.resource.additionalStatusFields
+          value: [id, status, priority, url, html_url, created_at, updated_at, queue]
+
+  - it: refuses a negative category field id
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.category.fieldId: -5
+    asserts:
+      - failedTemplate:
+          errorPattern: "category.fieldId"
+
+  - it: refuses one custom field for two values
+    template: templates/rd-request.yaml
+    set:
+      restDefinitions.request.enabled: true
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.queue.fieldId: 444
+      restDefinitions.request.category.fieldId: 444
+    asserts:
+      - failedTemplate:
+          errorPattern: "category.fieldId and restDefinitions.request.queue.fieldId name the same field"
 
   - it: refuses a negative queue field id
     template: templates/rd-request.yaml

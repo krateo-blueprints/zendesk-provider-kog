@@ -11,6 +11,16 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2027-01-02 — 0.8.0: categories and support rules per service
+
+**New, off by default** (`zendesk-kog`): `restDefinitions.request.category.fieldId` and `subcategory.fieldId` send
+`spec.category` and `spec.subcategory` in two dropdown custom fields of your own, as `queue.fieldId` does for the queue.
+
+**New, off by default** (`zendesk-organisations`): `organisations[].supportRules` gives the owner of a service one object,
+`SupportRules`, for the categories people choose from and the queue of each. The chart creates it empty and never writes its
+content ([configuration](./configuration.md#support-rules-categories-and-queues-per-service)). The kind comes in a third
+chart, `zendesk-organisations-crd`, installed first. Without `supportRules` nothing changes and the third chart is not needed.
+
 ## 2027-01-01 — 0.7.0: set your own Zendesk numbers; copies of closed requests can be deleted after a set time
 
 **Before updating from 0.6.0 or earlier, set your Zendesk numbers yourself** (`zendesk-kog`):
@@ -28,8 +38,7 @@ The ticket form is not checked: left unset, new requests use the brand's default
 **New, off by default** (`zendesk-organisations`): `retention.afterClosed` deletes the cluster's copies of a request (with its
 conversation, history and reply objects) a set time after it was closed, for every organisation or for one
 (`organisations[].retention.afterClosed`). Nothing in Zendesk is touched. An update deletes nothing: every copy is kept until
-somebody writes a period. A period needs Kyverno 1.19 or later with the cleanup controller; on 1.16.0 the policies are
-accepted but never delete anything. See [configuration](./configuration.md#retention-of-the-platforms-copies-of-requests).
+somebody writes a period. A period needs Kyverno 1.19 or later with the cleanup controller. See [configuration](./configuration.md#retention-of-the-platforms-copies-of-requests).
 
 Refusal messages of both charts no longer repeat the value they were given.
 

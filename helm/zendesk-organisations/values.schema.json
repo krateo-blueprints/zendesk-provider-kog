@@ -85,6 +85,29 @@
             "type": "boolean",
             "description": "Also render a ZendeskRequestReplyConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestReply kind (zendesk-kog restDefinitions.reply.enabled) can add comments. Adds the kind's Role rules to requesterGroups. Default false."
           },
+          "supportRules": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "The services whose categories and support queues can be edited in this organisation: one empty SupportRules object per entry. Needs the chart zendesk-organisations-crd.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "blueprint": {
+                  "type": "string",
+                  "description": "The name of the service's blueprint (its CompositionDefinition), a DNS-1123 label. It becomes the object's name."
+                },
+                "ownerGroups": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Groups that may read and change this one object. Empty: only administrators can change it."
+                }
+              }
+            }
+          },
           "retention": {
             "type": "object",
             "additionalProperties": false,

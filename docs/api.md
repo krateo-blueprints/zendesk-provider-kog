@@ -29,7 +29,7 @@ spec:
   resourceGroup: zendesk.ogen.krateo.io             # values.resourceGroup
   resource:
     kind: ZendeskRequest                              # values.restDefinitions.request.kind
-    additionalStatusFields: [id, status, priority, url, html_url, created_at, updated_at]
+    additionalStatusFields: [id, status, priority, url, html_url, created_at, updated_at, queue]
     verbsDescription:
       - action: dispatch                              # fire-once; no create/update/get/delete
         method: POST
@@ -70,6 +70,7 @@ Key fields:
      custom_fields:  [{id: <referenceFieldId>,     value: .krateo_reference},
                       {id: <requestKind.fieldId>,  value: <tag mapped from .kind, default Bug>}]
                       + {id: <queue.fieldId>,      value: .queue}   (only when queue.fieldId is set AND the CR has queue)
+                      + the same for category and subcategory
      ticket_form_id: <ticketFormId>                       (only when ticketFormId is not null)
   }}
   ```
@@ -113,6 +114,7 @@ Spec fields (`RequestInput` in `assets/request.yaml`, plus `configurationRef`):
 | `priority` | enum `low`/`normal`/`high`/`urgent` | applied by Zendesk only when the Priority field is editable by end users; otherwise discarded |
 | `kind` | enum `Bug`/`FeatureRequest`, default `Bug` | sent in the "Request kind" custom field as the tag mapped in `restDefinitions.request.requestKind.values` |
 | `queue` | string, pattern `^[a-z0-9_-]{1,63}$` | **only present on the CRD when `restDefinitions.request.queue.fieldId` is set.** The support queue, sent on create in the "Krateo queue" dropdown custom field; the value is the option's tag (e.g. `openstack-support`), and a Zendesk trigger assigns the group from it, because an end user cannot set `group_id`. Optional; create-only (never compared or re-sent, like every field but `krateo_reference`). An unknown tag is refused by Zendesk |
+| `category`, `subcategory` | string, pattern `^[a-z0-9_-]{1,63}$` | **each only present on the CRD when `restDefinitions.request.category.fieldId` / `subcategory.fieldId` is set.** Sent on create in the dropdown custom field with that id, as the option's tag; optional, create-only and refused by Zendesk when unknown, like `queue` |
 | `krateo_reference` | string | correlation token, unique per request (e.g. the CR's `metadata.uid`). While empty the CR is held and nothing is filed. Changing it files a **new** request |
 
 Read-only, surfaced in `status` (projected from the matched list item): `id` (int64),
@@ -156,7 +158,8 @@ Behaviour:
   (`kubectl apply`) or has the field pruned by the API server; it never reaches Zendesk and is never
   half-honoured. Set `queue.fieldId` to the "Krateo queue" field's id to enable it. Enabling or
   changing the id after CRs exist does not file or alter anything for them. Switching routing off is an ordinary
-  `helm upgrade`: only `spec.queue` leaves the CRD, `status.queue` stays declared (empty).
+  `helm upgrade`: only `spec.queue` leaves the CRD, `status.queue` stays declared (empty). `category` and
+  `subcategory` behave the same way, each with its own field id, and have no status field.
 - **No drift.** Spec fields other than `krateo_reference` are never compared or re-sent, so
   editing `subject`, `kind` or `priority` after filing changes nothing in Zendesk.
 - **Delete** is a no-op that releases the finalizer: Zendesk is never called, and the
@@ -426,6 +429,25 @@ the rules when `conversation` / `reply` are set):
 2. **Reply.** `POST /apis/zendesk.ogen.krateo.io/v1alpha1/namespaces/<ns>/zendeskrequestreplies` with
    `spec.request_id`, `spec.body`, optional `spec.solved`, and a client-generated UUID in `spec.reference`.
    Poll the CR until `Ready=True` (`status.id` is the comment id). Generate a new UUID for each new reply.
+
+### `SupportRules` (`zendesk.ogen.krateo.io/v1alpha1`)
+
+Not generated and read by no controller: the chart `zendesk-organisations-crd` brings the kind, `zendesk-organisations` creates
+one empty object per service (`organisations[].supportRules`), the service's owner fills it in, and the client that files a
+request reads it. `metadata.name` is the name of the service's blueprint (the label `krateo.io/composition-definition-name` on
+its orders), the namespace is the organisation's. `spec` and everything in it is optional unless marked.
+
+| field | type | notes |
+|---|---|---|
+| `defaultQueue` | string, `^[a-z0-9_-]{1,63}$` | for requests whose category has no queue; empty: the queue the service itself names |
+| `categories` | list, at most 50, one per `name` | what people choose from, in this order |
+| `categories[].name` | string (**required**), `^[a-z0-9_-]{1,63}$` | the option's tag in the help desk, sent as `spec.category` |
+| `categories[].title` | string (**required**), 1 to 80 characters | what people see; each title once, no spaces at its start or end |
+| `categories[].description` | string, at most 200 characters | helps people choose |
+| `categories[].queue` | string, `^[a-z0-9_-]{1,63}$` | sent as `spec.queue`; empty: `defaultQueue` |
+| `categories[].subcategories` | set of strings, at most 30, `^[a-z0-9_-]{1,63}$` each | the options' tags, sent as `spec.subcategory` |
+
+An optional field without a value is left out: an empty string is refused.
 
 ## Zendesk operations
 

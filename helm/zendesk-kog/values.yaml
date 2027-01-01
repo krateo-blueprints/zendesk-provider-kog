@@ -54,6 +54,15 @@ restDefinitions:
     # or has it pruned, never half-honoured. status.queue stays declared (empty).
     queue:
       fieldId: null
+    # Optional category and subcategory dropdown custom fields (end-user visible), each with the ids and
+    # options of your own Zendesk. They are sent as queue is: fieldId set = spec.category /
+    # spec.subcategory is accepted and sent on create, and an option Zendesk does not have is refused
+    # by Zendesk; null = the generated CRD has no such property. They are not read
+    # back into status.
+    category:
+      fieldId: null
+    subcategory:
+      fieldId: null
     # Upper bound on the pages (100 requests each) walked to find a
     # correlation token, in [1, 1000]. Reaching it is an error, never
     # "not found".

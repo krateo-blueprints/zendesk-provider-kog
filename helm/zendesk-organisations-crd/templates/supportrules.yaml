@@ -1,0 +1,115 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: supportrules.zendesk.ogen.krateo.io
+  annotations:
+    # Removing this chart keeps the kind, and with it every rule that somebody wrote.
+    helm.sh/resource-policy: keep
+spec:
+  group: zendesk.ogen.krateo.io
+  scope: Namespaced
+  names:
+    kind: SupportRules
+    listKind: SupportRulesList
+    plural: supportrules
+    singular: supportrules
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: Default queue
+          type: string
+          jsonPath: .spec.defaultQueue
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          title: Support rules
+          description: The categories people can choose when they ask for help with one service, and the support team each category goes to. The object has the name of the service's blueprint.
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              title: Rules
+              description: Leave everything empty to keep the service's own setting.
+              properties:
+                defaultQueue:
+                  type: string
+                  title: Default queue
+                  description: The support queue for requests whose category has no queue of its own. Leave it empty to use the queue the service itself names. The queue must exist in the help desk.
+                  maxLength: 63
+                  pattern: '^[a-z0-9_-]{1,63}$'
+                  x-kubernetes-validations:
+                    - rule: self.matches('^[a-z0-9_-]{1,63}$')
+                      message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for the default queue.
+                categories:
+                  type: array
+                  title: Categories
+                  description: What people can choose from when they ask for help with this service, in this order. Up to 50.
+                  maxItems: 50
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [name]
+                  x-kubernetes-validations:
+                    - rule: self.all(a, self.exists_one(b, b.title == a.title))
+                      message: Give every category a title of its own.
+                  items:
+                    type: object
+                    title: Category
+                    description: One kind of request and the queue it goes to.
+                    required: [name, title]
+                    properties:
+                      name:
+                        type: string
+                        title: Name
+                        description: The short name of this category in the help desk. Each name can be used once. Lowercase letters, digits, hyphens and underscores.
+                        maxLength: 63
+                        pattern: '^[a-z0-9_-]{1,63}$'
+                        x-kubernetes-validations:
+                          - rule: self.matches('^[a-z0-9_-]{1,63}$')
+                            message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for the name.
+                      title:
+                        type: string
+                        title: Title
+                        description: The words people see when they choose this category.
+                        minLength: 1
+                        maxLength: 80
+                        x-kubernetes-validations:
+                          - rule: self.trim() == self && self != ''
+                            message: Write a title without spaces at its start or end.
+                      description:
+                        type: string
+                        title: Description
+                        description: One sentence that helps people decide whether this category fits. Optional.
+                        maxLength: 200
+                      queue:
+                        type: string
+                        title: Queue
+                        description: The support queue for this category. Leave it empty to use the default queue. The queue must exist in the help desk.
+                        maxLength: 63
+                        pattern: '^[a-z0-9_-]{1,63}$'
+                        x-kubernetes-validations:
+                          - rule: self.matches('^[a-z0-9_-]{1,63}$')
+                            message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for the queue.
+                      subcategories:
+                        type: array
+                        title: Subcategories
+                        description: Finer choices inside this category. Each can be used once. Up to 30. Optional.
+                        maxItems: 30
+                        x-kubernetes-list-type: set
+                        items:
+                          type: string
+                          title: Subcategory
+                          description: The short name of this subcategory in the help desk. Lowercase letters, digits, hyphens and underscores.
+                          maxLength: 63
+                          pattern: '^[a-z0-9_-]{1,63}$'
+                          x-kubernetes-validations:
+                            - rule: self.matches('^[a-z0-9_-]{1,63}$')
+                              message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for each subcategory.

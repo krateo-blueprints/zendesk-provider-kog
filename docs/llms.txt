@@ -7,7 +7,7 @@ docs/usage.md: prerequisites, install zendesk-kog, token Secrets, zendesk-organi
 docs/configuration.md: the whole values surface — zendesk target, the request RestDefinition, the zendesk-organisations chart, ESO token rotation, invariants
 docs/api.md: the RestDefinition input + generated ZendeskRequest and ZendeskRequestConfiguration CRs, the Zendesk operations called
 docs/examples.md: index of the runnable samples
-docs/release.md: how the two charts ship, PR-time checks, version pinning
+docs/release.md: how the three charts ship, PR-time checks, version pinning
 docs/log.md: curated history
 docs/ARCHITECTURE.md: the flow diagram + dispatch/correlation and credentials model
 samples/00-configurations.yaml: a ZendeskRequestConfiguration (bearer tokenRef to the end-user token Secret)
@@ -15,6 +15,7 @@ samples/30-request.yaml: a ZendeskRequest, held until krateo_reference is set
 samples/40-conversation.yaml: a ZendeskRequestConversation (a request's public comments in status) and its Configuration
 samples/45-history.yaml: a ZendeskRequestHistory (a request's status and timestamps in status) and its Configuration
 samples/50-reply.yaml: a ZendeskRequestReply (one public comment, optionally solving) and its Configuration
+samples/60-support-rules.yaml: a SupportRules (the categories and queues of one service)
 # Source (read at the same tag; the docs above are derived from these):
 README.md: the top-level entry point (what/install/configure/examples/docs/develop)
 helm/zendesk-kog/Chart.yaml: chart metadata, krateoSupportedVersion, sources
@@ -35,4 +36,7 @@ helm/zendesk-organisations/Chart.yaml: chart metadata
 helm/zendesk-organisations/values.yaml: organisations, zendesk target and tokenRotation values with rationale
 helm/zendesk-organisations/values.schema.json: the typed values schema (closed)
 helm/zendesk-organisations/templates/organisations.yaml: per organisation the Namespace, ZendeskRequestConfiguration, ESO Webhook generator + ExternalSecret, requester Role + RoleBinding
-helm/zendesk-organisations/tests/organisations_test.yaml: helm-unittest suite for the organisations chart
+helm/zendesk-organisations/templates/support-rules.yaml: per service an empty SupportRules object and its owners' Role + RoleBinding
+helm/zendesk-organisations/tests/organisations_test.yaml, support_rules_test.yaml: helm-unittest suites for the organisations chart
+helm/zendesk-organisations-crd/templates/supportrules.yaml: the SupportRules kind
+test/e2e/support_rules.py: what the kind refuses, who may change what, and that updates keep the rules

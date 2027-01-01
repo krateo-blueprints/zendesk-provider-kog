@@ -1,7 +1,7 @@
 ---
 type: Runbook
 title: zendesk-provider-kog — release
-description: How zendesk-provider-kog ships — the zendesk-kog and zendesk-organisations Helm charts to GHCR as OCI artifacts, the CI that gates every PR, and how consumers pin a version.
+description: How zendesk-provider-kog ships — the zendesk-kog, zendesk-organisations and zendesk-organisations-crd Helm charts to GHCR as OCI artifacts, the CI that gates every PR, and how consumers pin a version.
 resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
 tags: [release, oci, ghcr, helm]
 timestamp: 2026-11-16T00:00:00Z
@@ -9,10 +9,11 @@ timestamp: 2026-11-16T00:00:00Z
 
 # Release
 
-Two Helm charts ship from this repo as OCI artifacts:
+Three Helm charts ship from this repo as OCI artifacts:
 
 - `oci://ghcr.io/krateo-blueprints/charts/zendesk-kog` (`helm/zendesk-kog/`)
 - `oci://ghcr.io/krateo-blueprints/charts/zendesk-organisations` (`helm/zendesk-organisations/`)
+- `oci://ghcr.io/krateo-blueprints/charts/zendesk-organisations-crd` (`helm/zendesk-organisations-crd/`)
 
 No image is built: the charts contain only Kubernetes manifests.
 
@@ -31,11 +32,11 @@ No image is built: the charts contain only Kubernetes manifests.
    published with identical contents is skipped; one published with different contents is
    refused;
 4. reads every pushed chart back anonymously, and fails if its visibility does not match the
-   repository's (both packages must be public);
-5. checks that the packages are exactly `zendesk-kog` and `zendesk-organisations` at the tag
+   repository's (every package must be public);
+5. checks that the packages are exactly `zendesk-kog`, `zendesk-organisations` and `zendesk-organisations-crd` at the tag
    version.
 
-Both charts are published at every tag, so they carry the same version. The charts are not
+All three are published at every tag, so they carry the same version. The charts are not
 in the Marketplace index (`index_channel: none`). A manual run of the workflow is a
 rehearsal: the dispatch needs a `chart_version` and `dry_run` defaults to true, which builds
 and checks everything and pushes nothing. The same tag runs `release-notes.yaml`, the shared
@@ -58,6 +59,6 @@ release-notes workflow.
 
 ## Version pinning downstream
 
-Install each chart with an explicit `--version` ([usage](./usage.md)). Both charts are
-published at every tag, so `zendesk-kog` and `zendesk-organisations` share one version per
-release; versions published before this change may differ between the two.
+Install each chart with an explicit `--version` ([usage](./usage.md)). All charts are
+published at every tag, so they share one version per
+release; versions published before this change may differ between `zendesk-kog` and `zendesk-organisations`.

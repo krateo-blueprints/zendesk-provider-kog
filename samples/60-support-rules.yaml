@@ -1,0 +1,19 @@
+# The support rules of one service. `metadata.name` is the name of the service's blueprint (the name of its
+# CompositionDefinition); the namespace is the organisation's, where its requests live.
+# zendesk-organisations creates the object without a spec; the service's owner fills it in.
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: SupportRules
+metadata:
+  name: web-app
+  namespace: zendesk-example
+spec:
+  defaultQueue: general-support
+  categories:
+    - name: network
+      title: Network
+      description: The page is slow, or it does not open at all.
+      queue: network-support
+      subcategories: [dns, firewall]
+    - name: content
+      title: Page content
+      description: A text or a picture on the page is wrong.

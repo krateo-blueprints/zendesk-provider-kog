@@ -67,6 +67,8 @@ Admin hooks (no auth, test only):
   status line at all: a transport error for the client, not an HTTP error response.
   refuse_post: an HTTP status (e.g. 422). The POST is REFUSED and NOT stored, as when Zendesk
   rejects a request outright: nothing exists to find, so a retry is the right answer.
+  options: {"<field id>": ["<tag>", ...]} are the options of a dropdown custom field: a POST that carries another
+  value in that field is refused with 422 and stored nowhere, as Zendesk does.
   revoked_bearer: a bearer token value the fake treats as expired: 401, nothing stored. revoked_on
   "post" rejects it on POST only (the token lapses between the lookup and the create); "all" rejects
   every call, lookups included, which is what an expired token looks like. Any other bearer is
@@ -145,6 +147,7 @@ def reset(cfg):
                   "list_status": cfg.get("list_status"), "list_body": cfg.get("list_body"), "list_drop": bool(cfg.get("list_drop")),
                   "lose_post_response": cfg.get("lose_post_response"),
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
+                  "options": {int(f): list(v) for f, v in (cfg.get("options") or {}).items()},
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
                   "revoked_bearer": cfg.get("revoked_bearer"), "revoked_on": cfg.get("revoked_on", "post")})
 
@@ -482,6 +485,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(422, {"error": "RecordInvalid",
                                        "description": "Record validation errors",
                                        "details": {"base": [{"description": "Description: cannot be blank"}]}})
+            for f in r.get("custom_fields") or []:
+                if f.get("id") in STATE["options"] and f.get("value") not in STATE["options"][f["id"]]:
+                    return self.send(422, {"error": "RecordInvalid", "description": "Record validation errors",
+                                           "details": {"base": [{"description": f"{f.get('value')} is not an option of field {f['id']}"}]}})
             rid = STATE["next_id"]
             STATE["next_id"] += 1
             item = _item(rid, r.get("subject") or "(no subject)", r["comment"]["body"],
