@@ -22,27 +22,26 @@ restDefinitions:
     enabled: true
     kind: ZendeskRequest
     # Numeric id of the "Krateo reference" custom ticket field (Text,
-    # "Customers can edit") holding the correlation token. The default is the
-    # field on krateo.zendesk.com; override it for another Zendesk instance.
+    # "Customers can edit") holding the correlation token. There is no default:
+    # the id belongs to your Zendesk instance.
     # The field must be VISIBLE and EDITABLE to end users, otherwise Zendesk
     # silently discards the value and the request cannot be correlated.
-    # 0 fails rendering.
-    referenceFieldId: 31750115749148
-    # Ticket form to file requests with. The default is "Krateo PlatformOps
-    # Request" on krateo.zendesk.com (the only active form; it carries both
-    # custom fields below). On an instance with custom ticket forms a custom
-    # field is applied only if it is on the request's form. ticket_form_id is
-    # enterprise-only, and Zendesk applies it for end users only when the form
-    # is visible to end users. null = the brand's default form.
-    ticketFormId: 31750463383196
+    # 0 (the default) fails rendering.
+    referenceFieldId: 0
+    # Ticket form to file requests with. null or 0 = the brand's default form.
+    # On an instance with custom ticket forms a custom field is applied only if
+    # it is on the request's form. ticket_form_id is enterprise-only, and Zendesk
+    # applies it for end users only when the form is visible to end users.
+    ticketFormId: null
     # Prepended to every request subject, e.g. "[e2e] " for test installs so
     # their tickets are recognisable in the agents' queue. "" = unchanged.
     subjectPrefix: ""
     # "Request kind" tagger (dropdown) custom field, required for end users.
     # spec.kind (Bug | FeatureRequest, default Bug) is mapped to the tag value
-    # below. Rendering fails if the field id or either value is missing.
+    # below. There is no default field id. Rendering fails if the field id (0, the
+    # default) or either value is missing.
     requestKind:
-      fieldId: 31750395634972
+      fieldId: 0
       values:
         bug: request_kind_bug
         feature: request_kind_feature

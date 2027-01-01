@@ -11,14 +11,27 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
-## 2026-12-21 — the chart declares the oasgen-provider it needs
+## 2027-01-01 — 0.7.0: set your own Zendesk numbers; copies of closed requests can be deleted after a set time
 
-`krateo.io/requires-oasgen-provider: ">= 1.17.0"`. Until now only the documentation named versions, so nothing that
-installs or tests the chart could read which oasgen-provider generates its kinds. The end-to-end
-suite now reads the version from the chart instead of naming its own (it ran 0.98.0), so what is declared is what is
-tested. The features the kinds use are older (the newest, `queries` on `correlation.observe`, is first in 0.78.0), but
-1.6.0, 1.9.0 and 1.12.0 changed how calls are sent and retried. The measurements on 0.80.0 and 0.82.0 in
-[api.md](api.md) are of `ZendeskRequest` alone. Annotations only: the rendered objects don't change.
+**Before updating from 0.6.0 or earlier, set your Zendesk numbers yourself** (`zendesk-kog`):
+`restDefinitions.request.referenceFieldId` and `requestKind.fieldId`, and `ticketFormId` if your requests use a form of
+your own. Earlier versions preset the ids of one Zendesk account.
+
+The three numbers now default to `0`, `0` and `null`; `ticketFormId` accepts `0`, which means the brand's default
+form like `null`. Without the two field ids the update is refused and nothing changes:
+
+- `restDefinitions.request.enabled requires restDefinitions.request.referenceFieldId: the id of the "Krateo reference" custom ticket field (end-user visible and editable) on the Zendesk instance`
+- `restDefinitions.request.enabled requires restDefinitions.request.requestKind.fieldId: the id of the "Request kind" tagger custom field (required for end users)`
+
+The ticket form is not checked: left unset, new requests use the brand's default form.
+
+**New, off by default** (`zendesk-organisations`): `retention.afterClosed` deletes the cluster's copies of a request (with its
+conversation, history and reply objects) a set time after it was closed, for every organisation or for one
+(`organisations[].retention.afterClosed`). Nothing in Zendesk is touched. An update deletes nothing: every copy is kept until
+somebody writes a period. A period needs Kyverno 1.19 or later with the cleanup controller; on 1.16.0 the policies are
+accepted but never delete anything. See [configuration](./configuration.md#retention-of-the-platforms-copies-of-requests).
+
+Refusal messages of both charts no longer repeat the value they were given.
 
 ## 2026-12-31 — a list of an organisation's requests
 
@@ -28,6 +41,15 @@ from `GET /api/v2/organizations/{organization_id}/requests` ([api](./api.md#zend
 It reads one page, the 100 requests that changed last, and `status.total` and `status.truncated` say when the
 service desk holds more. A request filed from a portal keeps its reference (`items[].reference`).
 Only `organisations[].listReaderGroups` can read the list. Nothing to do before updating: no new required value.
+
+## 2026-12-21 — the chart declares the oasgen-provider it needs
+
+`krateo.io/requires-oasgen-provider: ">= 1.17.0"`. Until now only the documentation named versions, so nothing that
+installs or tests the chart could read which oasgen-provider generates its kinds. The end-to-end
+suite now reads the version from the chart instead of naming its own (it ran 0.98.0), so what is declared is what is
+tested. The features the kinds use are older (the newest, `queries` on `correlation.observe`, is first in 0.78.0), but
+1.6.0, 1.9.0 and 1.12.0 changed how calls are sent and retried. The measurements on 0.80.0 and 0.82.0 in
+[api.md](api.md) are of `ZendeskRequest` alone. Annotations only: the rendered objects don't change.
 
 ## 2026-12-19 — read a request's status and timing, as the end user
 
@@ -99,7 +121,7 @@ chart check requires; the repository gains `LICENSE` (Apache-2.0) and Dependabot
 ## 2026-11-21 — rotation lifetimes measured
 
 The refresh grant grants the lifetimes it requests: 172800 s access and 2592000 s refresh, requested
-and granted alike, on krateo.zendesk.com. The authorization-code grant requests none and returns
+and granted alike, on a Zendesk instance. The authorization-code grant requests none and returns
 Zendesk's 30-minute default (1799 s), so the first token after an authorization is short-lived until
 the first rotation. The defaults (`refreshInterval: 24h`, half of a 48 h token) stand.
 
@@ -151,7 +173,7 @@ Zendesk issues end-user access tokens that expire (30 minutes by default for cli
 generator runs the `refresh_token` grant on the public client, and an `ExternalSecret` merges the new pair
 back into the administrator's Secret. Decided over a bespoke refresher service: rotation is ESO's job, and
 no credential-handling component is added to this repository. Proven on a disposable GKE cluster with
-ESO 2.14 against krateo.zendesk.com: 6 successful rotations, no rotation on an ESO restart, and the Secret
+ESO 2.14 against a Zendesk instance: 6 successful rotations, no rotation on an ESO restart, and the Secret
 kept when the ExternalSecret is deleted. The wrapper plugin is to be removed too, once rest-dynamic-controller
 can express the ZendeskRequest correlation (transformed correlation items, cursor pagination ending on
 `has_more`).
@@ -193,7 +215,7 @@ service desk ("Open in Zendesk") needs this one. The plugin derives it from a wh
 and `ZENDESK_BASE_URL`; with neither it sets nothing rather than a wrong link. Additive: a new
 read-only status field, generated into the CRD by oasgen at its first render.
 
-Also, 0.2.0 was proven end to end against krateo.zendesk.com (file, identity, fire-once lookup,
+Also, 0.2.0 was proven end to end against a Zendesk instance (file, identity, fire-once lookup,
 401 on token expiry, public-client refresh, delete leaves the request in Zendesk): see #9.
 
 ## 2026-11-11 — `ZendeskRequest`: support requests as the customer's end user

@@ -143,7 +143,7 @@ def main():
     # (a document that does not parse reaches the cluster as a RestDefinition that never becomes Ready)
     oas = {n: yaml.safe_load(docs["cm/t-" + n]["data"][n + ".yaml"]) for n in ("conversation", "reply")}
     check("oas: both documents parse as YAML and name the instance", all(
-        d["servers"][0]["url"] == "https://krateo.zendesk.com" and "bearerAuth" in d["components"]["securitySchemes"]
+        d["servers"][0]["url"] == "https://example.zendesk.com" and "bearerAuth" in d["components"]["securitySchemes"]
         for d in oas.values()))
     for rd, name in ((comments_rd, "conversation"), (reply_rd, "reply")):
         doc = oas[name]

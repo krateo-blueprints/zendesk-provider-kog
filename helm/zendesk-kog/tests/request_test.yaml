@@ -5,6 +5,10 @@ templates:
 release:
   name: zendesk-kog
   namespace: krateo-system
+# example ids: the chart has no defaults for the two field ids
+set:
+  restDefinitions.request.referenceFieldId: 90000000000001
+  restDefinitions.request.requestKind.fieldId: 90000000000002
 tests:
   - it: fails closed at defaults, which name no Zendesk instance
     template: templates/rd-request.yaml
@@ -15,7 +19,7 @@ tests:
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: false
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
     asserts:
       - failedTemplate: {errorPattern: "would install nothing"}
 
@@ -23,12 +27,12 @@ tests:
     template: templates/configmaps.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
     asserts:
       - hasDocuments: {count: 1}
       - matchRegex:
           path: data["request.yaml"]
-          pattern: "servers:\\n- url: 'https://krateo.zendesk.com'"
+          pattern: "servers:\\n- url: 'https://example.zendesk.com'"
       - matchRegex:
           path: data["request.yaml"]
           pattern: "\\n  /api/v2/requests:\\n"
@@ -40,7 +44,7 @@ tests:
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
     asserts:
       - equal: {path: spec.resource.kind, value: ZendeskRequest}
       - equal: {path: "spec.resource.verbsDescription[0].action", value: dispatch}
@@ -66,12 +70,12 @@ tests:
                 inline: |-
                   . as $r
                   | ([($r.custom_fields // [])[], ($r.fields // [])[]]
-                     | map(select((.id | tostring) == "31750115749148"))
+                     | map(select((.id | tostring) == "90000000000001"))
                      | first(.[] | .value) // null) as $ref
                   | ($r | with_entries(select(.key | IN("id", "url", "subject", "description", "status", "priority", "type", "created_at", "updated_at"))))
                   + (if $ref == null or ($ref | tostring) == "" then {} else {krateo_reference: ($ref | tostring)} end)
                   + (if ($r.id | type) == "number" and $r.id > 0 and $r.id == ($r.id | floor)
-                     then {html_url: ("https://krateo.zendesk.com" + "/hc/requests/" + ($r.id | floor | tostring))}
+                     then {html_url: ("https://example.zendesk.com" + "/hc/requests/" + ($r.id | floor | tostring))}
                      else {} end)
 
   - it: the request envelope carries the install-time ids, tags, prefix and form
@@ -104,7 +108,7 @@ tests:
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.ticketFormId: null
     asserts:
       - matchRegex: {path: "spec.resource.verbsDescription[0].requestTransform.inline", pattern: "\\+ \\{\\}\\n\\)\\}$"}
@@ -114,7 +118,7 @@ tests:
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.subjectPrefix: 'a"b '
     asserts:
       - matchRegex: {path: "spec.resource.verbsDescription[0].requestTransform.inline", pattern: 'subject: \("a\\"b " \+ \.subject\)'}
@@ -123,7 +127,7 @@ tests:
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.listMaxPages: 7
     asserts:
       - equal: {path: "spec.resource.verbsDescription[0].correlation.observe.pagination.continuationToken.maxPages", value: 7}
@@ -139,24 +143,54 @@ tests:
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com/
+      zendesk.baseUrl: https://example.zendesk.com/
     asserts:
       - failedTemplate: {errorPattern: "requires zendesk.baseUrl"}
+
+  - it: the refusal does not repeat the URL it was given
+    template: templates/rd-request.yaml
+    set:
+      zendesk.baseUrl: https://someone:not-a-password@example.zendesk.com/path
+    asserts:
+      - failedTemplate: {errorMessage: "restDefinitions.request.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://example.zendesk.com)"}
 
   - it: refuses a missing reference field
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.referenceFieldId: 0
     asserts:
       - failedTemplate: {errorPattern: "referenceFieldId"}
+
+  - it: refuses a missing request kind field
+    template: templates/rd-request.yaml
+    set:
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.requestKind.fieldId: 0
+    asserts:
+      - failedTemplate: {errorPattern: "requestKind.fieldId"}
+
+  - it: a ticket form of 0 sends no ticket_form_id
+    template: templates/rd-request.yaml
+    set:
+      zendesk.baseUrl: https://example.zendesk.com
+      restDefinitions.request.ticketFormId: 0
+    asserts:
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].requestTransform.inline", pattern: ticket_form_id}
+
+  - it: by default no ticket form is sent
+    template: templates/rd-request.yaml
+    set:
+      zendesk.baseUrl: https://example.zendesk.com
+    asserts:
+      - notMatchRegex: {path: "spec.resource.verbsDescription[0].requestTransform.inline", pattern: ticket_form_id}
 
   - it: refuses a partial request-kind mapping
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.requestKind.values.feature: ""
     asserts:
       - failedTemplate: {errorPattern: "values.bug and .feature are both required"}
@@ -164,7 +198,7 @@ tests:
   - it: queue.fieldId unset (the default) sends no queue field, the CRD input has no queue property, and status.queue stays declared
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
     asserts:
       - template: templates/rd-request.yaml
         notMatchRegex:
@@ -190,7 +224,7 @@ tests:
   - it: queue.fieldId null is the same as unset, so spec.queue cannot be set (never silently dropped); status.queue stays declared
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.queue.fieldId: null
     asserts:
       - template: templates/rd-request.yaml
@@ -246,7 +280,7 @@ tests:
     template: templates/configmaps.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.queue.fieldId: 444
     asserts:
       - matchRegex:
@@ -266,17 +300,17 @@ tests:
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
       restDefinitions.request.queue.fieldId: -5
     asserts:
       - failedTemplate:
           errorPattern: "queue.fieldId"
 
-  - it: has no delete verb, so deleting a ZendeskRequest never reaches Zendesk
+  - it: has no delete verb, so deleting a ZendeskRequest never reaches Zendesk (the retention clean-up relies on it)
     template: templates/rd-request.yaml
     set:
       restDefinitions.request.enabled: true
-      zendesk.baseUrl: https://krateo.zendesk.com
+      zendesk.baseUrl: https://example.zendesk.com
     asserts:
       - lengthEqual: {path: spec.resource.verbsDescription, count: 1}
       - equal: {path: "spec.resource.verbsDescription[0].action", value: dispatch}

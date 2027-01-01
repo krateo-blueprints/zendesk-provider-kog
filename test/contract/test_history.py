@@ -42,7 +42,7 @@ def main():
     verbs = rd["spec"]["resource"]["verbsDescription"]
     check("declaration: exactly one verb, a get", [v["action"] for v in verbs] == ["get"], verbs)
     oas = yaml.safe_load(docs["cm/t-history"]["data"]["history.yaml"])
-    check("oas: parses, names the instance, declares the path parameter", oas["servers"][0]["url"] == "https://krateo.zendesk.com"
+    check("oas: parses, names the instance, declares the path parameter", oas["servers"][0]["url"] == "https://example.zendesk.com"
           and any(p["name"] == "request_id" and p["in"] == "path" for p in oas["paths"]["/api/v2/requests/{request_id}"]["get"]["parameters"]))
     props = oas["components"]["schemas"]["RequestHistory"]["properties"]
     check("oas: every status field is in the response schema", all(f in props for f in rd["spec"]["resource"]["additionalStatusFields"]), list(props))

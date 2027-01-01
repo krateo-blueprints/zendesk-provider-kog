@@ -18,7 +18,7 @@ kubectl -n $NS apply -f test/e2e/fake.yaml
 tmp=$(mktemp -d) && cp -R helm/zendesk-kog "$tmp/zk" && sed -i.bak 's/CHART_VERSION/0.0.0-e2e/g' "$tmp/zk/Chart.yaml"
 helm upgrade --install zendesk-kog "$tmp/zk" -n krateo-system \
   --set restDefinitions.request.enabled=true \
-  --set restDefinitions.request.queue.fieldId=31750999999001 \
+  --set restDefinitions.request.queue.fieldId=90000000000003 \
   --set zendesk.baseUrl=http://fake-zendesk.$NS.svc.cluster.local:8080 \
   --set-string 'restDefinitions.request.subjectPrefix=[e2e] '
 # A fake bearer for the fake server (not a credential of any real service):
@@ -31,7 +31,7 @@ Each case prints one JSON line with its `checks` and `pass`, and the run exits n
 any case fails.
 
 Like Zendesk, the fake answers **415** to a `GET /api/v2/requests` whose `Accept` header is missing,
-empty or names no JSON type, before it checks the token (measured on krateo.zendesk.com; see the top
+empty or names no JSON type, before it checks the token (measured on a Zendesk instance; see the top
 of `fake_zendesk.py`). So every case fails against a controller that sends no `Accept`, which is the
 point: without this the suite passed while production refused every lookup. The call log records the
 `Accept` each request carried.
@@ -44,7 +44,7 @@ point: without this the suite passed while production refused every lookup. The 
 | `cap` | more pages than `listMaxPages` (install with `listMaxPages=2`) | not Ready, 0 POSTs |
 | `lost-response` | the POST is filed, then answered 500 | **exactly 1 POST**, still 1 after `LOST_HOLD` s (default 120), Ready=False `CreateOutcomeUnknown` |
 | `lost-connection` | the POST is filed, then the connection closes with no response | the same as `lost-response`, reached through a transport error |
-| `queue` | two CRs, one with `spec.queue: openstack-support`, one without (the chart installed with `queue.fieldId=31750999999001`, the id `cases.py` expects) | both Ready; exactly 2 POSTs; the first carries `{id: 31750999999001, value: openstack-support}` in `custom_fields`, the second has no such entry; `status.queue` reads back `openstack-support` for the first and is absent for the second |
+| `queue` | two CRs, one with `spec.queue: openstack-support`, one without (the chart installed with `queue.fieldId=90000000000003`, the id `cases.py` expects) | both Ready; exactly 2 POSTs; the first carries `{id: 90000000000003, value: openstack-support}` in `custom_fields`, the second has no such entry; `status.queue` reads back `openstack-support` for the first and is absent for the second |
 | `conversation` | a thread of 3 public comments and 1 private, request 1000 (chart installed with `restDefinitions.conversation.enabled`) | a `ZendeskRequestConversation` Ready; `status.comments` holds the 3 public comments, oldest first, with roles `requester` / `other` / `requester`; every call a GET with `page[size]=100` and `sort=-created_at`; only the end-user bearer; the CRD plurals are `zendeskrequestconversations` and `zendeskrequestreplies` |
 | `reply` | request 1000 (chart installed with `restDefinitions.reply.enabled`) | a `ZendeskRequestReply` with `solved: true` Ready; **exactly one** PUT whose body is `{"request": {"comment": {"body": ...}, "solved": true}}` and nothing else, the comment text ending in `[krateo-ref: <reference>]`; one comment stored; still one PUT a full resync after Ready; only the end-user bearer; no POST |
 | `reply-lost` | the PUT is stored, then answered 500 | **exactly 1 PUT and 1 comment** after `LOST_HOLD` s; Ready=True (found by its reference) or Ready=False `CreateOutcomeUnknown`; the outcome is printed |

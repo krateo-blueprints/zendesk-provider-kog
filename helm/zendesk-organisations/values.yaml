@@ -31,7 +31,7 @@ organisations: []
 # The Zendesk instance and the PUBLIC OAuth client the organisations' tokens were authorized with.
 # Used only by organisations with tokenRotation: true.
 zendesk:
-  baseUrl: ""           # e.g. https://krateo.zendesk.com (no path)
+  baseUrl: ""           # e.g. https://example.zendesk.com (no path)
 
 # Token rotation by External Secrets Operator (needs ESO >= 2.x and its CRDs on the cluster), for each
 # organisation with tokenRotation: true. Per organisation it renders a Webhook generator calling
@@ -41,7 +41,7 @@ zendesk:
 # external-secrets.io/type=webhook, or ESO refuses to read it. The ExternalSecret merges into the
 # administrator's Secret and retains it on deletion: uninstalling never removes an authorization.
 # The lifetimes are REQUESTED on every refresh, and Zendesk grants them on the refresh_token grant
-# (measured on krateo.zendesk.com: 172800 s / 2592000 s requested, the same granted). The first
+# (measured on a Zendesk instance: 172800 s / 2592000 s requested, the same granted). The first
 # authorization_code grant requests none and gets Zendesk's 30-minute default; that pair is used only
 # until the first rotation. Do not lower these to 1800 on the strength of that first token.
 tokenRotation:
@@ -55,7 +55,26 @@ resourceGroup: zendesk.ogen.krateo.io
 # The served version of the generated ZendeskRequestConfiguration kind.
 configurationVersion: v1alpha1
 
-# Deleting the platform's copies of closed requests after a set time comes with 0.7.0. Until then every copy is kept: "0" is the
-# only accepted value, here and in organisations[].retention.afterClosed, and any other is refused.
+# Deleting copies is OFF by default: every copy is kept until you write a period here.
+# How long the platform keeps its COPIES of support requests: the ZendeskRequest objects and, for organisations that use
+# them, the conversation, history and reply objects of those requests. Nothing at Zendesk is touched: a deleted copy only
+# disappears from the platform, and Zendesk keeps its own by its own rules.
+#   afterClosed: whole hours after a request was CLOSED (not solved: a solved request can be reopened). It is counted from
+#     the request's last change, which for a closed request is the closing. "0" (the default) keeps copies for ever. 12 months are 8760h.
+#     The first clean-up after you write a period deletes everything already past it, and that can't be undone: count it
+#     first (docs/configuration.md has the command).
+#   Per organisation: organisations[].retention.afterClosed.
+#   The other copies go with their request copy; one whose request copy is missing stays (docs/configuration.md counts them).
+# A period needs Kyverno 1.19 or later with the policies.kyverno.io NamespacedDeletingPolicy kind (the cleanup controller);
+# without the kind the install stops and says so. With "0" Kyverno is not needed. When something is missing or unreadable nothing is deleted.
+# Operating notes: Kyverno 1.19.2 may stop sweeping after a failed sweep. Watch status.lastExecutionTime of every policy: older than
+# three runs of its schedule means the policy has stopped; restart the cleanup controller. The objects are updated in place by helm
+# upgrade (test/e2e/retention_uid_upgrade.sh checks it); don't delete and create them again.
 retention:
-  afterClosed: "0"
+  afterClosed: "0"                # keep every copy
+  schedule: "17 3 * * *"          # daily, in the cleanup controller's time zone (UTC by default)
+  requestVersion: v2              # the served version of the generated ZendeskRequest kind
+  resourceVersion: v1alpha1       # the served version of the conversation, history and reply kinds
+  cleanupController:              # who gets the list and delete rights (Kyverno's defaults)
+    serviceAccount: kyverno-cleanup-controller
+    namespace: kyverno

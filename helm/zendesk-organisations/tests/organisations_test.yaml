@@ -102,7 +102,7 @@ tests:
 
   - it: no External Secrets object unless an organisation asks for rotation
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}}
     asserts:
@@ -111,7 +111,7 @@ tests:
 
   - it: rotation renders an ESO Webhook generator and an ExternalSecret that merge into the admin's Secret
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       organisations:
         - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token, key: token}, tokenRotation: true, oauthClientId: krateo-cmp-e2e-public}
     asserts:
@@ -120,7 +120,7 @@ tests:
         documentIndex: 1
       - equal: {path: spec.method, value: POST}
         documentIndex: 1
-      - equal: {path: spec.url, value: "https://krateo.zendesk.com/oauth/tokens"}
+      - equal: {path: spec.url, value: "https://example.zendesk.com/oauth/tokens"}
         documentIndex: 1
       - equal:
           path: spec.body
@@ -153,7 +153,7 @@ tests:
 
   - it: the access token goes under the configuration's key (default access_token)
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
     asserts:
@@ -162,7 +162,7 @@ tests:
 
   - it: custom lifetimes and interval reach the generator and the ExternalSecret
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       tokenRotation: {refreshInterval: 20m, accessTokenExpiresIn: 3600, refreshTokenExpiresIn: 604800}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
@@ -182,7 +182,7 @@ tests:
 
   - it: rotation refuses an instance URL with a path
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com/api/v2"}
+      zendesk: {baseUrl: "https://example.zendesk.com/api/v2"}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
     asserts:
@@ -190,7 +190,7 @@ tests:
 
   - it: rotation refuses to render without the OAuth client id
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true}
     asserts:
@@ -198,16 +198,16 @@ tests:
 
   - it: an interval longer than half the access token's life is refused
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       tokenRotation: {refreshInterval: 25h}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
     asserts:
-      - failedTemplate: {errorPattern: "more than half of the 172800s access token"}
+      - failedTemplate: {errorPattern: "more than half of the access token's lifetime"}
 
   - it: a refresh lifetime shorter than the access lifetime is refused
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       tokenRotation: {accessTokenExpiresIn: 172800, refreshTokenExpiresIn: 100000}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: c}
@@ -216,7 +216,7 @@ tests:
 
   - it: each organisation refreshes with its own OAuth client (one client per customer)
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com"}
+      zendesk: {baseUrl: "https://example.zendesk.com"}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}, tokenRotation: true, oauthClientId: acme-public}
         - {name: globex, namespace: tenant-globex, tokenSecretRef: {name: globex-zendesk}, tokenRotation: true, oauthClientId: globex-public}
@@ -228,7 +228,7 @@ tests:
 
   - it: the chart-level client of 0.3.1 is refused rather than silently ignored
     set:
-      zendesk: {baseUrl: "https://krateo.zendesk.com", oauthClientId: c}
+      zendesk: {baseUrl: "https://example.zendesk.com", oauthClientId: c}
       organisations:
         - {name: acme, namespace: tenant-acme, tokenSecretRef: {name: acme-zendesk}}
     asserts:

@@ -30,11 +30,11 @@ optional and off by default (mapped to `assets/conversation.yaml` and `assets/re
 |---|---|---|
 | `restDefinitions.request.enabled` | `true` | emit the `ZendeskRequest` `RestDefinition` and its ConfigMap. It is the chart's only definition, so `false` fails rendering rather than install nothing; to turn the service desk off, do not install the chart. |
 | `restDefinitions.request.kind` | `ZendeskRequest` | generated Kind. |
-| `restDefinitions.request.referenceFieldId` | `31750115749148` | id of the "Krateo reference" custom ticket field (Text, "Customers can edit") holding the correlation token; the default is the field on krateo.zendesk.com. It must be visible and editable to end users, or Zendesk silently discards the value and the request cannot be correlated. `0` fails rendering. |
+| `restDefinitions.request.referenceFieldId` | `0` (required) | id of the "Krateo reference" custom ticket field (Text, "Customers can edit") holding the correlation token; it belongs to your instance, so there is no default. It must be visible and editable to end users, or Zendesk silently discards the value and the request cannot be correlated. `0` fails rendering. |
 | `restDefinitions.request.queue.fieldId` | `null` | numeric id of the end-user visible "Krateo queue" dropdown custom field, whose option tags equal the queue names (e.g. `openstack-support`); a Zendesk trigger assigns the group from the tag. Set: `spec.queue` is accepted and sent as that field's value on create, and read back into `status.queue`. `null`: the CRD has no `spec.queue` property, so a CR cannot set it (`status.queue` stays declared, empty). Switching between set and null is an ordinary upgrade. |
-| `restDefinitions.request.ticketFormId` | `31750463383196` | ticket form to file requests with: "Krateo PlatformOps Request" on krateo.zendesk.com, which carries both custom fields. `null` sends no `ticket_form_id` (the brand's default form). On an instance with custom ticket forms a custom field is applied only if it is on the request's form. `ticket_form_id` is enterprise-only, and Zendesk applies it for end users only when the form is end-user visible. Install-time only; a CR cannot set it. |
+| `restDefinitions.request.ticketFormId` | `null` | ticket form to file requests with. `null` or `0` sends no `ticket_form_id` (the brand's default form). On an instance with custom ticket forms a custom field is applied only if it is on the request's form. `ticket_form_id` is enterprise-only, and Zendesk applies it for end users only when the form is end-user visible. Install-time only; a CR cannot set it. |
 | `restDefinitions.request.subjectPrefix` | `""` | prepended to every request subject, e.g. `"[e2e] "` on test installs so their tickets are recognisable in the agents' queue. JSON-escaped into the `requestTransform`. |
-| `restDefinitions.request.requestKind.fieldId` | `31750395634972` | the "Request kind" tagger (dropdown) custom field, required for end users. `spec.kind` is sent in it. `0` or unset fails rendering. |
+| `restDefinitions.request.requestKind.fieldId` | `0` (required) | the "Request kind" tagger (dropdown) custom field, required for end users. `spec.kind` is sent in it. `0` or unset fails rendering. |
 | `restDefinitions.request.requestKind.values.bug` | `request_kind_bug` | tag value sent for `spec.kind: Bug` (the default). |
 | `restDefinitions.request.requestKind.values.feature` | `request_kind_feature` | tag value sent for `spec.kind: FeatureRequest`. Rendering fails if either value is empty. |
 | `restDefinitions.request.listMaxPages` | `50` | pages (100 requests each) the correlation walk reads to find a token, in `[1, 1000]` (rest-dynamic-controller's bound; outside it rendering fails). Reaching it is an error, never "not found". |
@@ -141,13 +141,51 @@ Zendesk invalidates the previous pair on every refresh. Because the `ExternalSec
 into the administrator's Secret and retains it, deleting it (or uninstalling the chart)
 leaves the Secret and its tokens in place.
 
-### Copies of requests are kept
+### Retention of the platform's copies of requests
 
-A `ZendeskRequest`, and the history, conversation and reply objects of organisations that use them, are copies kept on the platform. They stay until somebody deletes them; that removes the Kubernetes object only, the ticket at Zendesk is not touched.
+A `ZendeskRequest` and, where an organisation uses them, its conversation, history and reply objects are copies kept on the platform. By default all of them are kept. Once you write a period, `zendesk-organisations` deletes them that long after the request was **closed**. A solved request can still be reopened, so it stays. An end user is given no closing time: the time is counted from the request's last change, which for a closed request is the closing.
 
-Deleting copies a set time after the request was closed comes with 0.7.0. Until then `retention.afterClosed` and `organisations[].retention.afterClosed` accept only `"0"` (the default, keeps every copy), and any other value is refused.
+| Setting | Meaning |
+|---|---|
+| `retention.afterClosed` | Whole hours, for example `8760h` (12 months). `"0"`, the default, keeps copies for ever. Written as a string; an empty string is refused. |
+| `organisations[].retention.afterClosed` | The same, for one organisation; overrides the setting above. |
+| `retention.schedule` | Cron expression of the clean-up, default `17 3 * * *`. |
+| `retention.requestVersion`, `retention.resourceVersion`, `retention.cleanupController` | The served version of the request kind (`v2`) and of the other copy kinds (`v1alpha1`), and the service account (default `kyverno/kyverno-cleanup-controller`) that is given the rights below. |
 
-- **Upgrading from 0.5.1 or earlier:** nothing to do. No copy is deleted, as before, and nothing more has to be installed.
+**Before you write a period**, count what the first clean-up would delete: every copy that is already past it goes then, and a deleted copy can't be brought back. This only reads, and prints namespace, kind and number, or nothing when no copy is due (name only the kinds that are installed, and put your own period in `hours`):
+
+```sh
+kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.zendesk.ogen.krateo.io,zendeskrequesthistories.zendesk.ogen.krateo.io,zendeskrequestreplies.zendesk.ogen.krateo.io -A -o json |
+  jq -r --argjson hours 8760 '(now - $hours * 3600 | floor | todate) as $before | .items
+    | (map(select(.kind == "ZendeskRequest" and .status.status == "closed" and .status.updated_at != null and .status.updated_at < $before) | "\(.metadata.namespace)/\(.status.id)")) as $due
+    | map(select("\(.metadata.namespace)/\(if .kind == "ZendeskRequest" then .status.id else .spec.request_id end)" as $k | $due | index($k)))
+    | group_by([.metadata.namespace, .kind]) | .[] | "\(.[0].metadata.namespace) \(.[0].kind) \(length)"'
+```
+
+How it works, once a period is set: per organisation, in its namespace, one Kyverno `NamespacedDeletingPolicy` per copy kind (`policies.kyverno.io/v1beta1`; it needs Kyverno with the cleanup controller), and a `Role` that gives the cleanup controller exactly `list` and `delete` on those kinds in that namespace.
+
+- **Nothing at Zendesk is touched.** None of the kinds has a delete verb: deleting a copy only releases its finalizer and never calls Zendesk, and a test keeps it so. Zendesk keeps its own by its own rules, set in Zendesk.
+- **The other copies go with their request.** A conversation, history or reply object is deleted only when a request copy with its `spec.request_id`, in the same namespace, exists and is closed past the period. The request copy is deleted after them, in a later run.
+- **Nothing is deleted when something is missing or unreadable**: a status, a time, the request copy, the right to list.
+- **A copy whose refresh is broken keeps the last status it read**: if the request was not closed then, the copy stays until the refresh works again.
+- **The list of an organisation's requests is not a copy of one request** (`ZendeskRequestOverview`): retention doesn't act on it. It shows what the service desk answers, closed requests included, and is rewritten at every read.
+- **A copy without a request copy stays.** To see how many there are, per namespace (name only the kinds that are installed):
+
+```sh
+kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.zendesk.ogen.krateo.io,zendeskrequesthistories.zendesk.ogen.krateo.io,zendeskrequestreplies.zendesk.ogen.krateo.io -A -o json |
+  jq -r '.items | (map(select(.kind == "ZendeskRequest") | "\(.metadata.namespace)/\(.status.id)")) as $requests
+    | map(select(.kind != "ZendeskRequest") | select("\(.metadata.namespace)/\(.spec.request_id)" as $k | $requests | index($k) | not) | .metadata.namespace)
+    | group_by(.) | .[] | "\(.[0]) \(length)"'
+```
+- **A clean-up that has stopped.** When a run of a policy ends in an error (a refused delete, a refused or failed read of the request copies from inside the other copies' conditions, an expression that fails), Kyverno 1.19.2 retries ten times within seconds and then does not run that policy again. Fixing the cause is not enough. The policy shows no condition for it; `status.lastExecutionTime` stops moving:
+
+```sh
+kubectl get namespaceddeletingpolicies.policies.kyverno.io -A -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,LAST_RUN:.status.lastExecutionTime
+```
+
+  When `LAST_RUN` is older than two periods of `retention.schedule`, read the reason (`kubectl -n kyverno logs deploy/kyverno-cleanup-controller`, lines with `Failed to process request`), remove the cause, then start it again: `kubectl -n kyverno rollout restart deploy/kyverno-cleanup-controller`. A change of the policy's `spec` starts it again too.
+- **A period needs Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). Without the kind the install or update stops before it changes anything, with a message that names the missing kind and this setting. On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. With `"0"` Kyverno is not needed.
+- **Upgrading from 0.6.0 or earlier:** nothing to do. Every copy is kept, as before, until you write a period.
 
 ## Group and logging
 

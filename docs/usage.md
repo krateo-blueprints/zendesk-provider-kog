@@ -41,15 +41,17 @@ The examples below use the `krateo-system` namespace; adjust to your install nam
 $ helm install zendesk oci://ghcr.io/krateo-blueprints/charts/zendesk-kog \
     --version <version> --namespace krateo-system \
     --set restDefinitions.request.enabled=true \
-    --set zendesk.baseUrl=https://<subdomain>.zendesk.com
+    --set zendesk.baseUrl=https://<subdomain>.zendesk.com \
+    --set restDefinitions.request.referenceFieldId=<field-id> \
+    --set restDefinitions.request.requestKind.fieldId=<field-id>
 ```
 
 Or from a checkout: `helm install zendesk ./helm/zendesk-kog -n krateo-system --set …`.
 This renders the `<release>-request` `RestDefinition` and its ConfigMap;
 `oasgen-provider` then generates the `ZendeskRequest` and `ZendeskRequestConfiguration`
-CRDs. On an instance other than krateo.zendesk.com, also set
-`restDefinitions.request.referenceFieldId`, `requestKind.fieldId`,
-`requestKind.values.{bug,feature}` and `ticketFormId` (or `null`). The full value surface
+CRDs. The two field ids have no default. Also check
+`restDefinitions.request.requestKind.values.{bug,feature}` against your field's option tags, and set
+`ticketFormId` if requests must use a form other than the brand's default. The full value surface
 is in [configuration](./configuration.md).
 
 ## 2. Create the token Secret

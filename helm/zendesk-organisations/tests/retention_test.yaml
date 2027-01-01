@@ -1,45 +1,245 @@
-suite: zendesk organisations, retention comes with 0.7.0
+suite: zendesk organisations, retention of the copies of support requests
 templates:
   - templates/retention.yaml
 release:
   name: zendesk-organisations
   namespace: krateo-system
 tests:
-  - it: renders nothing by default, also with every kind on
-    set:
-      organisations:
-        - {name: example, namespace: zendesk-example, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
+  - it: renders nothing without organisations
     asserts:
       - hasDocuments: {count: 0}
 
-  - it: accepts "0", as the default and for one organisation
+  - it: by default nothing is deleted, whatever copies an organisation uses
     set:
-      retention.afterClosed: "0"
       organisations:
-        - {name: example, namespace: zendesk-example, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "0"}}
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
     asserts:
       - hasDocuments: {count: 0}
 
-  - it: refuses a period, without repeating it
+  - it: retention without a period, or set to null, deletes nothing either
     set:
-      retention.afterClosed: 8760h
+      retention: null
       organisations:
-        - {name: example, namespace: zendesk-example, tokenSecretRef: {name: zendesk-request-token}}
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
-      - failedTemplate: {errorMessage: 'retention comes with 0.7.0: until then retention.afterClosed must be "0", which keeps every copy'}
+      - hasDocuments: {count: 0}
 
-  - it: refuses an organisation's own period, names the organisation by its number and does not repeat the value
+  - it: one organisation's own period deletes only that organisation's copies
     set:
       organisations:
-        - {name: example, namespace: zendesk-example, tokenSecretRef: {name: zendesk-request-token}}
-        - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: 4380h}}
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+        - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: 8760h}}
     asserts:
-      - failedTemplate: {errorMessage: 'organisation number 2: retention comes with 0.7.0: until then its retention.afterClosed must be "0", which keeps every copy'}
+      - hasDocuments: {count: 3}
+      - equal: {path: metadata.namespace, value: zendesk-other}
+        documentIndex: 2
 
-  - it: refuses an empty period
+  - it: a period of 12 months after closing gives one policy for the request kind
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 3}
+      - containsDocument: {apiVersion: policies.kyverno.io/v1beta1, kind: NamespacedDeletingPolicy, name: zendesk-retention-krateo-request, namespace: zendesk-krateo}
+        documentIndex: 2
+      - equal: {path: 'metadata.annotations["krateo.io/retention-period"]', value: 8760h}
+        documentIndex: 2
+      - equal: {path: spec.schedule, value: "17 3 * * *"}
+        documentIndex: 2
+      - equal:
+          path: spec.matchConstraints.resourceRules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], apiVersions: [v2], resources: [zendeskrequests]}
+        documentIndex: 2
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "duration\\('8760h'\\)"}
+        documentIndex: 2
+
+  - it: gives the cleanup controller exactly list and delete on the copy kind, in this namespace only
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - containsDocument: {apiVersion: rbac.authorization.k8s.io/v1, kind: Role, name: zendesk-retention-krateo, namespace: zendesk-krateo}
+        documentIndex: 0
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests], verbs: [list, delete]}
+        documentIndex: 0
+      - equal:
+          path: subjects
+          value:
+            - {kind: ServiceAccount, name: kyverno-cleanup-controller, namespace: kyverno}
+        documentIndex: 1
+
+  - it: a request is only deleted once closed, never when solved
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "^has\\(object.status\\) && has\\(object.status.status\\) && object.status.status == 'closed' && has\\(object.status.updated_at\\)"}
+        documentIndex: 2
+      - notMatchRegex: {path: "spec.conditions[0].expression", pattern: solved}
+        documentIndex: 2
+      - equal: {path: "spec.matchConstraints.resourceRules[0].apiVersions", value: [v2]}
+        documentIndex: 2
+
+  - it: conversation, history and reply copies go with their request, and the request waits for them
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
+    asserts:
+      - hasDocuments: {count: 6}
+      - equal:
+          path: rules
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequests, zendeskrequestconversations, zendeskrequesthistories, zendeskrequestreplies], verbs: [list, delete]}
+        documentIndex: 0
+      - lengthEqual: {path: spec.conditions, count: 4}
+        documentIndex: 2
+      - matchRegex: {path: "spec.conditions[1].expression", pattern: "!dyn\\(resource.List\\('zendesk.ogen.krateo.io/v1alpha1', 'zendeskrequestconversations'\\).items\\)"}
+        documentIndex: 2
+      - matchRegex: {path: "spec.variables[0].expression", pattern: "^dyn\\(resource.List\\('zendesk.ogen.krateo.io/v2', 'zendeskrequests'\\).items\\).filter"}
+        documentIndex: 3
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "^variables.requests.size\\(\\) > 0 && variables.requests.all\\(r, .*r.status.status == 'closed'"}
+        documentIndex: 3
+
+  # In a namespaced policy resource.List takes no namespace; a third argument compiles and then fails on every object.
+  - it: no list names a namespace, and a time is only read when it is in the RFC 3339 form
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, history: true, conversation: true, reply: true}
+    asserts:
+      - notMatchRegex: {path: "spec.conditions[1].expression", pattern: "object.metadata.namespace"}
+        documentIndex: 2
+      - notMatchRegex: {path: "spec.variables[0].expression", pattern: "object.metadata.namespace"}
+        documentIndex: 3
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "object.status.updated_at.matches\\('\\^\\[0-9\\]\\{4\\}-.*'\\) && time.now\\(\\) - timestamp\\(object.status.updated_at\\)"}
+        documentIndex: 2
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "r.status.updated_at.matches\\('\\^\\[0-9\\]\\{4\\}-.*'\\) && time.now\\(\\) - timestamp\\(r.status.updated_at\\)"}
+        documentIndex: 3
+
+  - it: an organisation's own period beats the default
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: 4380h}}
+    asserts:
+      - equal: {path: 'metadata.annotations["krateo.io/retention-period"]', value: 4380h}
+        documentIndex: 2
+      - matchRegex: {path: "spec.conditions[0].expression", pattern: "duration\\('4380h'\\)"}
+        documentIndex: 2
+
+  - it: a period of zero keeps copies for ever, for everybody
+    set:
+      retention: {afterClosed: "0"}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: a period of zero for one organisation keeps only that organisation's copies
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "0"}}
+        - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 3}
+      - equal: {path: metadata.namespace, value: zendesk-other}
+        documentIndex: 0
+
+  - it: fails closed on a period that is not whole hours
+    set:
+      retention: {afterClosed: 12 months}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorPattern: "whole number of hours"}
+
+  - it: fails closed on an organisation's period that is not whole hours
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "30d"}}
+    asserts:
+      - failedTemplate: {errorPattern: "whole number of hours"}
+
+  - it: an invalid period is refused without repeating the value, and names the organisation by its number
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+        - {name: other, namespace: zendesk-other, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: "30days"}}
+    asserts:
+      - failedTemplate: {errorMessage: "organisation number 2: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies"}
+
+  - it: refuses an empty period instead of reading it as unset
     set:
       retention.afterClosed: ""
       organisations:
-        - {name: example, namespace: zendesk-example, tokenSecretRef: {name: zendesk-request-token}}
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
     asserts:
-      - failedTemplate: {errorPattern: "retention comes with 0.7.0"}
+      - failedTemplate: {errorPattern: "retention.afterClosed must not be empty"}
+
+  - it: refuses an empty period of one organisation, naming its number
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: ""}}
+    asserts:
+      - failedTemplate: {errorPattern: "organisation number 1: retention.afterClosed must not be empty"}
+
+  - it: refuses a request version with a quote in it, without repeating it
+    set:
+      retention.requestVersion: "v2') || true || ('"
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorMessage: "retention.requestVersion must be a Kubernetes API version such as v2"}
+
+  - it: refuses a resource version with a line break after it, without repeating it
+    set:
+      retention.resourceVersion: "v1alpha1\n"
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorMessage: "retention.resourceVersion must be a Kubernetes API version such as v1alpha1"}
+
+  # a real cluster serves apiregistration.k8s.io/v1; an offline render has neither (every other test here)
+  - it: a cluster without the Kyverno kind is refused, saying which kind is missing and how to turn retention off
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, policies.kyverno.io/v1]}
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - failedTemplate: {errorPattern: "retention needs the kind NamespacedDeletingPolicy \\(policies.kyverno.io/v1beta1\\), which this cluster does not serve: .*set retention.afterClosed to .0."}
+
+  - it: a cluster without the Kyverno kind is refused when only an organisation's own period is set
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1]}
+    set:
+      retention: {afterClosed: "0"}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}, retention: {afterClosed: 4380h}}
+    asserts:
+      - failedTemplate: {errorPattern: "retention needs the kind NamespacedDeletingPolicy"}
+
+  - it: a cluster without the Kyverno kind is fine with the default
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1]}
+    set:
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: a cluster with the Kyverno kind gets the policy
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, policies.kyverno.io/v1beta1/NamespacedDeletingPolicy]}
+    set:
+      retention: {afterClosed: 8760h}
+      organisations:
+        - {name: krateo, namespace: zendesk-krateo, tokenSecretRef: {name: zendesk-request-token}}
+    asserts:
+      - hasDocuments: {count: 3}

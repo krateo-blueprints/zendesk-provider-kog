@@ -44,9 +44,9 @@
             "referenceFieldId": {
               "type": "integer",
               "title": "Krateo reference field id",
-              "description": "Numeric id of the \"Krateo reference\" custom ticket field (Text, visible and editable to end users) holding the correlation token. Defaults to the field on krateo.zendesk.com; 0 fails rendering.",
+              "description": "Numeric id of the \"Krateo reference\" custom ticket field (Text, visible and editable to end users) holding the correlation token. No default: the id belongs to your Zendesk instance. 0 fails rendering.",
               "minimum": 0,
-              "default": 31750115749148
+              "default": 0
             },
             "ticketFormId": {
               "type": [
@@ -54,9 +54,9 @@
                 "null"
               ],
               "title": "Ticket form id",
-              "description": "Ticket form to file requests with. Defaults to \"Krateo PlatformOps Request\" on krateo.zendesk.com; null uses the brand's default form. On instances with custom ticket forms a custom field applies only if it is on the request's form. Enterprise-only; Zendesk applies it for end users only when the form is end-user visible.",
-              "minimum": 1,
-              "default": 31750463383196
+              "description": "Ticket form to file requests with. null or 0 = the brand's default form. On instances with custom ticket forms a custom field applies only if it is on the request's form. Enterprise-only; Zendesk applies it for end users only when the form is end-user visible.",
+              "minimum": 0,
+              "default": null
             },
             "subjectPrefix": {
               "type": "string",
@@ -73,7 +73,7 @@
                   "type": "integer",
                   "title": "Field id",
                   "minimum": 0,
-                  "default": 31750395634972
+                  "default": 0
                 },
                 "values": {
                   "type": "object",

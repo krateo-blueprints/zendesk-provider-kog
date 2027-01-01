@@ -2,11 +2,11 @@
 {{- $c := .Values.restDefinitions.conversation }}
 {{- $base := toString (.Values.zendesk.baseUrl | default "") }}
 {{- if not (regexMatch "^https?://[^/?#]+$" $base) }}
-{{- fail (printf "restDefinitions.conversation.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://krateo.zendesk.com), got %q" $base) }}
+{{- fail "restDefinitions.conversation.enabled requires zendesk.baseUrl, the instance URL with no path and no trailing slash (e.g. https://example.zendesk.com)" }}
 {{- end }}
 {{- $max := int64 ($c.maxComments | default 50) }}
 {{- if or (lt $max 1) (gt $max 100) }}
-{{- fail (printf "restDefinitions.conversation.maxComments must be in [1, 100] (one Zendesk page: a get verb has no pagination), got %d" $max) }}
+{{- fail "restDefinitions.conversation.maxComments must be in [1, 100] (one Zendesk page: a get verb has no pagination)" }}
 {{- end }}
 apiVersion: ogen.krateo.io/v1alpha1
 kind: RestDefinition

@@ -1,16 +1,164 @@
 {{- /*
-  Deleting the platform's copies of closed requests after a set time comes with 0.7.0. Until then every copy is kept, and
-  the only accepted value is "0". Anything else is refused, so nobody believes a period is in force that is not.
-  Nothing is rendered here. The refused value is not repeated.
+  How long the platform keeps its COPIES of an organisation's support requests. Per organisation, in its namespace:
+  one Kyverno NamespacedDeletingPolicy per copy kind, run by Kyverno's cleanup controller on a schedule,
+  and the Role that gives that controller exactly list and delete on those kinds, in that namespace only.
+
+  What a deletion does: it removes the Kubernetes object only. None of the kinds has a delete verb
+  (a deleted copy releases its finalizer and never calls Zendesk), so nothing at Zendesk is touched.
+
+  CLOSED requests only. A solved request can still be reopened; a closed one can't. An end user is given no
+  closing time, so the period counts from the request's last change, which for a closed request is the closing.
+
+  Conversation, history and reply copies carry no status. They name their request (spec.request_id, the request
+  copy's status.id, same namespace) and go only when such a request copy exists and is closed past the period. The
+  request copy waits until none of them is left, so a run can't leave them behind. A copy whose request copy is
+  missing stays.
+
+  When something cannot be read, nothing is deleted: every condition first checks that the field exists, and a time
+  that is not in the RFC 3339 form is "not past the period". That check is of the form only: a value that has the form
+  but is no real date, such as 2026-02-30T00:00:00Z, passes it, timestamp() then fails and the whole policy stops
+  (next paragraph). Zendesk does not send such a date.
+
+  Kyverno 1.19: an error on any object (an expression that fails, including a refused resource.List inside it, or
+  a refused delete) stops the whole policy: after ten quick retries it is not scheduled again until it is changed
+  or the cleanup controller restarts. Only a refused list of the policy's own kind is skipped.
+
+  resource.List takes no namespace here: in a namespaced policy it reads the policy's own namespace.
+
+  Deleting is off until somebody writes a period: "0", the default, keeps copies for ever (nothing is rendered). The
+  top-level retention.afterClosed is for every organisation; one can set its own in organisations[].retention.afterClosed.
+
+  A cluster without the Kyverno kind is refused here with a sentence that says what to do. An offline render (helm lint,
+  helm template) knows no cluster's kinds and goes on: it is recognised by apiregistration.k8s.io/v1, which every API
+  server serves and which is not in Helm's built-in list. No lookup, so no extra right.
 */ -}}
-{{- $later := "retention comes with 0.7.0: until then %s must be \"0\", which keeps every copy" }}
-{{- $default := (.Values.retention | default dict).afterClosed }}
-{{- if and (not (kindIs "invalid" $default)) (ne (toString $default) "0") }}
-{{- fail (printf $later "retention.afterClosed") }}
+{{- $apis := .Capabilities.APIVersions }}
+{{- $noKyvernoKind := and ($apis.Has "apiregistration.k8s.io/v1") (not ($apis.Has "policies.kyverno.io/v1beta1/NamespacedDeletingPolicy")) }}
+{{- $r := .Values.retention | default dict }}
+{{- $hours := "^([1-9][0-9]*h|0)$" }}
+{{- /* An empty string is refused: `default` would read it as unset, and an organisation that wrote it would get the period of all. */ -}}
+{{- if and (hasKey $r "afterClosed") (eq (toString $r.afterClosed) "") }}
+{{- fail "retention.afterClosed must not be empty: a whole number of hours such as 8760h, or 0 to keep copies" }}
 {{- end }}
-{{- range $i, $o := .Values.organisations }}
-{{- $own := ($o.retention | default dict).afterClosed }}
-{{- if and (not (kindIs "invalid" $own)) (ne (toString $own) "0") }}
-{{- fail (printf "organisation number %d: %s" (add1 $i) (printf $later "its retention.afterClosed")) }}
+{{- $defaultPeriod := toString ($r.afterClosed | default "0") }}
+{{- if not (regexMatch $hours $defaultPeriod) }}
+{{- fail "retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" }}
+{{- end }}
+{{- $schedule := toString ($r.schedule | default "17 3 * * *") }}
+{{- if not (regexMatch "^[0-9*/,-]+( [0-9*/,-]+){4}$" $schedule) }}
+{{- fail "retention.schedule must be a five-field cron expression" }}
+{{- end }}
+{{- $ctl := $r.cleanupController | default dict }}
+{{- $ctlSa := $ctl.serviceAccount | default "kyverno-cleanup-controller" }}
+{{- $ctlNs := $ctl.namespace | default "kyverno" }}
+{{- $ver := $r.resourceVersion | default "v1alpha1" }}
+{{- $reqVer := $r.requestVersion | default "v2" }}
+{{- /* Both are written into CEL expressions as they are. Checked here and not in values.schema.json, whose message
+    would repeat the refused value. */ -}}
+{{- $version := "^v[1-9][0-9]*((alpha|beta)[1-9][0-9]*)?$" }}
+{{- if not (regexMatch $version (toString $ver)) }}
+{{- fail "retention.resourceVersion must be a Kubernetes API version such as v1alpha1" }}
+{{- end }}
+{{- if not (regexMatch $version (toString $reqVer)) }}
+{{- fail "retention.requestVersion must be a Kubernetes API version such as v2" }}
+{{- end }}
+{{- $group := .Values.resourceGroup }}
+{{- $n := 0 }}
+{{- range $o := .Values.organisations }}
+{{- $n = add1 $n }}
+{{- $ro := $o.retention | default dict }}
+{{- if and (hasKey $ro "afterClosed") (eq (toString $ro.afterClosed) "") }}
+{{- fail (printf "organisation number %d: retention.afterClosed must not be empty: a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
+{{- end }}
+{{- $period := toString ($ro.afterClosed | default $defaultPeriod) }}
+{{- if not (regexMatch $hours $period) }}
+{{- fail (printf "organisation number %d: retention.afterClosed must be a whole number of hours such as 8760h, or 0 to keep copies" $n) }}
+{{- end }}
+{{- if and $noKyvernoKind (ne $period "0") }}
+{{- fail "retention needs the kind NamespacedDeletingPolicy (policies.kyverno.io/v1beta1), which this cluster does not serve: install Kyverno 1.19 or later with its cleanup controller, or set retention.afterClosed to \"0\" (and any organisations[].retention.afterClosed) to keep the copies" }}
+{{- end }}
+{{- if ne $period "0" }}
+{{- /* A time timestamp() can read. Anything else must read as "not past the period": an expression error on one object
+    makes Kyverno 1.19 stop scheduling the whole policy. */ -}}
+{{- $time := "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$" }}
+{{- /* A request copy that is closed for longer than the period; `%s` is the object looked at. */ -}}
+{{- $closed := "has(%[1]s.status) && has(%[1]s.status.status) && %[1]s.status.status == 'closed' && has(%[1]s.status.updated_at) && %[1]s.status.updated_at.matches('%[3]s') && time.now() - timestamp(%[1]s.status.updated_at) > duration('%[2]s')" }}
+{{- $children := list }}
+{{- if $o.conversation }}{{ $children = append $children (dict "key" "conversation" "plural" "zendeskrequestconversations") }}{{ end }}
+{{- if $o.history }}{{ $children = append $children (dict "key" "history" "plural" "zendeskrequesthistories") }}{{ end }}
+{{- if $o.reply }}{{ $children = append $children (dict "key" "reply" "plural" "zendeskrequestreplies") }}{{ end }}
+{{- /* The request copy: closed past the period, and no copy of it left. */ -}}
+{{- $reqConditions := list (dict "name" "closed-past-the-period" "expression" (printf $closed "object" $period $time)) }}
+{{- range $c := $children }}
+{{- $reqConditions = append $reqConditions (dict "name" (printf "no-%s-left" $c.key) "expression" (printf "has(object.status.id) && !dyn(resource.List('%s/%s', '%s').items).exists(c, has(c.spec) && has(c.spec.request_id) && c.spec.request_id == object.status.id)" $group $ver $c.plural)) }}
+{{- end }}
+{{- $kinds := list (dict "key" "request" "plural" "zendeskrequests" "version" $reqVer "conditions" $reqConditions) }}
+{{- /* Its copies: only when a request copy of that id exists, and every such one is closed past the period. */ -}}
+{{- /* dyn(): Kyverno 1.19 types what resource.List returns as `any` and refuses to iterate it, so the whole policy would not compile. */ -}}
+{{- $mine := printf "dyn(resource.List('%s/%s', 'zendeskrequests').items).filter(r, has(r.status) && has(r.status.id) && has(object.spec) && has(object.spec.request_id) && r.status.id == object.spec.request_id)" $group $reqVer }}
+{{- range $c := $children }}
+{{- $kinds = append $kinds (dict "key" $c.key "plural" $c.plural "version" $ver "variables" (list (dict "name" "requests" "expression" $mine)) "conditions" (list (dict "name" "its-request-is-closed-past-the-period" "expression" (printf "variables.requests.size() > 0 && variables.requests.all(r, %s)" (printf $closed "r" $period $time))))) }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: zendesk-retention-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+rules:
+  # Exactly list and delete, on the copy kinds this organisation keeps, in this namespace.
+  - apiGroups: [{{ $group | quote }}]
+    resources: [{{ range $j, $k := $kinds }}{{ if $j }}, {{ end }}{{ $k.plural }}{{ end }}]
+    verbs: [list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: zendesk-retention-{{ $o.name }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: zendesk-retention-{{ $o.name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $ctlSa }}
+    namespace: {{ $ctlNs }}
+{{- range $k := $kinds }}
+---
+apiVersion: policies.kyverno.io/v1beta1
+kind: NamespacedDeletingPolicy
+metadata:
+  name: zendesk-retention-{{ $o.name }}-{{ $k.key }}
+  namespace: {{ $o.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/part-of: zendesk-organisations
+  annotations:
+    krateo.io/retention-period: {{ $period | quote }}
+spec:
+  schedule: {{ $schedule | quote }}
+  deletionPropagationPolicy: Background
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [{{ $group | quote }}]
+        apiVersions: [{{ $k.version | quote }}]
+        resources: [{{ $k.plural }}]
+  {{- with $k.variables }}
+  variables:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  conditions:
+    {{- toYaml $k.conditions | nindent 4 }}
+{{- end }}
 {{- end }}
 {{- end }}

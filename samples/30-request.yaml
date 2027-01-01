@@ -1,9 +1,9 @@
 # ZendeskRequest: a support request filed AS the customer's end user (their
 # support contact) through the Zendesk Requests API. Requires the chart values
 #   restDefinitions.request.enabled=true
-#   (referenceFieldId, ticketFormId and requestKind default to the "Krateo
-#    reference" field, the "Krateo PlatformOps Request" form and the "Request
-#    kind" field on krateo.zendesk.com)
+#   restDefinitions.request.referenceFieldId=<id of the "Krateo reference" field>
+#   restDefinitions.request.requestKind.fieldId=<id of the "Request kind" field>
+#   (ticketFormId is optional: unset = the brand's default form)
 #   zendesk.baseUrl=https://<subdomain>.zendesk.com
 # and the ZendeskRequestConfiguration in 00-configurations.yaml.
 #
