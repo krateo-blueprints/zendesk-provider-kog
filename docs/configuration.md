@@ -121,6 +121,8 @@ kubectl create secret generic zendesk-request-token -n <organisation-namespace> 
 
 ### Support rules: categories and queues per service
 
+The form in the portal needs a portal version that includes it; until then, change the object through the API.
+
 A `SupportRules` object holds, for one service, the categories people choose from when they ask for help and the support
 queue each category goes to. A `SupportQueues` object holds the queues of the help desk, one list per organisation. Install
 the chart that brings both kinds first, then name the queues and the services:
