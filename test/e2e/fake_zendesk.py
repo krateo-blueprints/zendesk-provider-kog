@@ -18,7 +18,9 @@ shape is taken from Zendesk's documentation, NOT from a capture:
     for it. A client that sends no Accept (Go's net/http adds none) can never list requests, and a
     fake that skipped this proved a RestDefinition production then rejected on every lookup.
 
-Every API call is recorded (method, path, query, the Accept header sent (null when absent), whether
+Every call is recorded when it arrives, before anything handles it: any method, known or not, and any path, so a call
+the fake refuses or doesn't know is in the log too. Only the fake's own /_admin and /healthz reads and posts are left out.
+Recorded are (method, path, query, the Accept header sent (null when absent), whether
 a bearer token was sent, the POST body)
 and read back through /_admin/log, which is how the walk's page-request COUNT is measured.
 
@@ -32,6 +34,17 @@ Request comments (the end-user Requests API), also from Zendesk's published refe
   - PUT /api/v2/requests/{request_id} takes {"request": {"comment": {"body": ...}, "solved": true}}
     and adds the comment as the token's end user. The fake RECORDS whatever body it gets (it does not
     reject unknown fields, so a test can prove none was sent) and answers 200 with the request.
+
+Deleting and redacting, so that a test which says "nothing was changed here" could fail:
+  - DELETE /api/v2/tickets/{id} answers 204 without a body and removes the ticket with its comments (Delete Ticket, for
+    agents). A DELIBERATE DEVIATION: the fake obeys an end user's token too, because a wrong call must leave a visible hole
+    here and not only a refusal.
+  - PUT /api/v2/tickets/{id}/comments/{comment id}/redact and PUT /api/v2/comment_redactions/{comment id} replace the
+    comment's text for good. Here the whole text goes, whatever the body asks for. The same deviation for the token.
+  - DELETE of a request or of a comment: no such call was found in Zendesk's reference. That it is refused with 404 and
+    removes nothing is an ASSUMPTION, not a documented or measured answer. The call is logged like any other.
+  - Without a bearer token 401, for an unknown id or path 404; nothing is changed then. Another method the fake has no
+    handler for (PATCH, ...) is 501.
 
 Show Request (the end-user Requests API), from Zendesk's published reference:
   - GET /api/v2/requests/{request_id} answers {"request": {...}}. A request the token's user did not
@@ -86,6 +99,8 @@ from urllib.parse import urlparse, parse_qs
 import re
 COMMENTS_PATH = re.compile(r"^/api/v2/requests/([0-9]+)/comments$")
 REQUEST_PATH = re.compile(r"^/api/v2/requests/([0-9]+)$")
+DELETE_PATH = re.compile(r"^/api/v2/tickets/([0-9]+)(?:\.json)?$")
+REDACT_PATH = re.compile(r"^/api/v2/(?:tickets/([0-9]+)/comments/([0-9]+)/redact|comment_redactions/([0-9]+))(?:\.json)?$")
 ORG_LIST_PATH = re.compile(r"^/api/v2/organizations/([0-9]+)/requests$")
 ORG = 7001   # the made-up organisation of the token's user
 LOCK = threading.Lock()
@@ -141,8 +156,7 @@ _CLOCK = [1_700_000_000]
 def _add_comment(comments, rid, author, body, public):
     """Append one comment to a request's thread (oldest first). Time is synthetic and strictly increasing."""
     _CLOCK[0] += 60
-    n = sum(len(v) for v in comments.values())
-    cid = 9000 + n
+    cid = max((c["id"] for v in comments.values() for c in v), default=8999) + 1   # never an id in use, also after a DELETE
     ts = datetime.fromtimestamp(_CLOCK[0], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     c = {"id": cid, "type": "Comment", "request_id": rid, "body": body, "html_body": f"<p>{body}</p>",
          "plain_body": body, "public": public, "author_id": author, "attachments": [], "created_at": ts}
@@ -184,20 +198,35 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def record(self, body=None):
+    def parse_request(self):
+        """Runs for every request, before the handler for its method is looked up: the one place where calls are logged."""
+        if not super().parse_request():
+            return False
+        path = urlparse(self.path).path
+        own = (path.startswith("/_admin/") or path == "/healthz") and self.command in ("GET", "POST")
+        if not own:
+            with LOCK:
+                self.entry = self.new_entry()
+                STATE["log"].append(self.entry)
+        return True
+
+    def new_entry(self):
         u = urlparse(self.path)
         auth = self.headers.get("Authorization", "")
         rev = STATE.get("revoked_bearer")
-        entry = {"t": time.time(), "method": self.command, "path": u.path, "query": parse_qs(u.query),
+        return {"t": time.time(), "method": self.command, "path": u.path, "query": parse_qs(u.query),
                  "accept": self.headers.get("Accept"),
                  "headers": sorted(k.lower() for k in self.headers.keys()),
                  "auth_scheme": auth.split(" ", 1)[0] if auth else None,
                  "token": auth.split(" ", 1)[1] if auth.startswith("Bearer ") else None,
                  "bearer": auth.startswith("Bearer ") and len(auth) > len("Bearer "),
                  "revoked": bool(rev) and auth == f"Bearer {rev}"}
+
+    def record(self, body=None):
+        """The address and whether the caller may go on; the call is in the log already, its body is added here."""
+        u, entry = urlparse(self.path), self.entry
         if body is not None:
             entry["body"] = body
-        STATE["log"].append(entry)
         if entry["revoked"] and (self.command == "POST" or STATE.get("revoked_on") == "all"):
             return u, False   # answered 401 by the caller, exactly as a missing token is
         return u, entry["bearer"]
@@ -291,11 +320,45 @@ class H(BaseHTTPRequestHandler):
             meta["after_cursor"] = f"c{end}"
         return self.send(200, {"requests": items[start:end], "meta": meta, "links": {}})
 
+    def do_DELETE(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n:
+            self.rfile.read(n)
+        with LOCK:
+            u, bearer = self.record()
+            if not bearer:
+                return self.send(401, {"error": "Couldn't authenticate you"})
+            m = DELETE_PATH.match(u.path)
+            if not m:
+                return self.send(404, {"error": "InvalidEndpoint"})
+            rid = int(m.group(1))
+            if not any(i["id"] == rid for i in STATE["items"]):
+                return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
+            STATE["items"] = [i for i in STATE["items"] if i["id"] != rid]
+            STATE["comments"].pop(rid, None)
+            self.send_response(204)
+            self.end_headers()
+
+    def redact(self, rid, cid):
+        """rid is None when only the comment is named."""
+        _, bearer = self.record()
+        if not bearer:
+            return self.send(401, {"error": "Couldn't authenticate you"})
+        for ticket, thread in STATE["comments"].items():
+            for c in thread:
+                if c["id"] == cid and rid in (None, ticket):
+                    c.update(body="[redacted]", plain_body="[redacted]", html_body="<p>[redacted]</p>")
+                    return self.send(200, {"comment": c})
+        return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
+
     def do_PUT(self):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n) if n else b""
         with LOCK:
+            m = REDACT_PATH.match(u.path)
+            if m:
+                return self.redact(int(m.group(1)) if m.group(1) else None, int(m.group(2) or m.group(3)))
             m = REQUEST_PATH.match(u.path)
             if not m:
                 return self.send(404, {"error": "InvalidEndpoint"})
