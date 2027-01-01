@@ -164,6 +164,17 @@ def unknown(r, text, queue):
     row(r.returncode != 0 and "not in the organisation's list of support queues: " + queue + "." in r.stderr, text + ": " + (r.stderr or r.stdout).strip()[:300])
 
 
+def soon(do, text, limit=30):
+    """The API server takes up a changed policy a moment after the update: repeat for at most `limit` seconds, and say how long it took."""
+    start = time.time()
+    while True:
+        r = do()
+        if r.returncode == 0 or time.time() - start > limit:
+            break
+        time.sleep(0.5)
+    need(r, f"{text} (after {time.time() - start:.1f} s)")
+
+
 for _ in range(30):
     probe = k("-n", NS, "patch", f"supportrules.{GROUP}", "database", "--type=merge", "--dry-run=server", "-p", '{"spec":{"defaultQueue":"no-such-queue"}}')
     if probe.returncode != 0 and "list of support queues" in probe.stderr:
@@ -209,7 +220,8 @@ same("keeps the rules")
 row(rules("queue-service") is not None, "and creates the new object")
 need(helm(CHART, orgs(OWNED, FREE, supportQueues=[*QUEUES, {"name": "extra", "title": "Extra"}])), "an update that adds a queue")
 same("keeps the rules")
-need(k("-n", NS, "patch", f"supportrules.{GROUP}", "web-app", "--type=merge", "--dry-run=server", "-p", '{"spec":{"defaultQueue":"extra"}}', *owner), "and the new queue can be used")
+soon(lambda: k("-n", NS, "patch", f"supportrules.{GROUP}", "web-app", "--type=merge", "--dry-run=server", "-p", '{"spec":{"defaultQueue":"extra"}}', *owner), "and the new queue can be used")
+unknown(form("web-app", {**SPEC, "defaultQueue": "no-such-queue"}, *owner), "while an unknown one is still refused", "no-such-queue")
 
 # ---- another organisation: its list does not count here, and its first objects get past an active policy
 OTHER = [{"name": f"other{i}", "namespace": f"zk-rules-{i}", "createNamespace": True, "tokenSecretRef": {"name": "t"},
@@ -217,7 +229,7 @@ OTHER = [{"name": f"other{i}", "namespace": f"zk-rules-{i}", "createNamespace": 
 r = helm(CHART, orgs(OWNED, FREE, others=OTHER))
 need(r, "15 more organisations in one update, while the check is active")
 unknown(form("web-app", {**SPEC, "defaultQueue": "only-there"}, *owner), "another organisation's queue does not count", "only-there")
-need(k("-n", "zk-rules-3", "patch", f"supportrules.{GROUP}", "web-app", "--type=merge", "-p", '{"spec":{"defaultQueue":"only-there"}}'), "it counts in its own organisation")
+soon(lambda: k("-n", "zk-rules-3", "patch", f"supportrules.{GROUP}", "web-app", "--type=merge", "-p", '{"spec":{"defaultQueue":"only-there"}}'), "it counts in its own organisation")
 
 # ---- a queue leaves the list while a rule names it, and the list is missing
 need(helm(CHART, orgs(OWNED, FREE, supportQueues=[q for q in QUEUES if q["name"] != "network-support"])), "a queue that a rule names is taken off the list")
