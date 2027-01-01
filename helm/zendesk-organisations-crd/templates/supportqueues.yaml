@@ -25,7 +25,7 @@ spec:
         openAPIV3Schema:
           type: object
           title: Support queues
-          description: The queues of the help desk that the support rules of an organisation may name. One object per organisation, named support-queues, written by administrators.
+          description: The queues of the help desk that the support rules of an organisation may name. One object per organisation, named support-queues, written by the chart zendesk-organisations from supportQueues in its values.
           properties:
             apiVersion:
               type: string

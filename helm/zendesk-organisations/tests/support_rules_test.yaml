@@ -15,9 +15,17 @@ tests:
     set:
       organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: general, title: General}]}]
     asserts:
-      - hasDocuments: {count: 1}
+      - hasDocuments: {count: 3}
       - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: SupportQueues, name: support-queues, namespace: zendesk-example}
+        documentIndex: 0
       - equal: {path: spec, value: {queues: [{name: general, title: General}]}}
+        documentIndex: 0
+      - equal: {path: 'metadata.annotations["zendesk.ogen.krateo.io/queues-from-chart"]', value: general=General}
+        documentIndex: 0
+      - equal: {path: metadata.name, value: zendesk-example.example.support-queues}
+        documentIndex: 1
+      - equal: {path: spec.policyName, value: zendesk-example.example.support-queues}
+        documentIndex: 2
 
   - it: the list, an empty object per service, the owner's right to change that one object, and the rule that checks the queues
     template: templates/support-rules.yaml
@@ -30,7 +38,7 @@ tests:
             - {blueprint: web-app, ownerGroups: [web-app-owners]}
             - {blueprint: database}
     asserts:
-      - hasDocuments: {count: 7}
+      - hasDocuments: {count: 9}
       - equal: {path: spec, value: {queues: []}}
         documentIndex: 0
       - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: SupportRules, name: web-app, namespace: zendesk-example}
@@ -44,6 +52,7 @@ tests:
           value:
             - {apiGroups: [zendesk.ogen.krateo.io], resources: [supportrules], resourceNames: [web-app], verbs: [get, update, patch]}
             - {apiGroups: [zendesk.ogen.krateo.io], resources: [supportqueues], resourceNames: [support-queues], verbs: [get]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [zendeskrequestconfigurations], verbs: [get, list]}
         documentIndex: 2
       - equal: {path: roleRef, value: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: support-rules-owner-web-app}}
         documentIndex: 3
@@ -52,6 +61,8 @@ tests:
       - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: SupportRules, name: database, namespace: zendesk-example}
         documentIndex: 4
       - equal: {path: spec.failurePolicy, value: Fail}
+        documentIndex: 5
+      - equal: {path: metadata.name, value: zendesk-example.example.support-rules}
         documentIndex: 5
       - equal: {path: spec.validationActions, value: [Deny]}
         documentIndex: 6
@@ -75,7 +86,35 @@ tests:
     set:
       organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: "a'b", title: A}]}]
     asserts:
-      - failedTemplate: {errorPattern: "organisations\\[0\\].supportQueues\\[0\\].name must be"}
+      - failedTemplate: {errorPattern: "supportQueues.*name"}
+
+  - it: a queue name with a double quote fails
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: "a\"b", title: A}]}]
+    asserts:
+      - failedTemplate: {errorPattern: "supportQueues.*name"}
+
+  - it: a queue name with a backslash fails
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: "a\\b", title: A}]}]
+    asserts:
+      - failedTemplate: {errorPattern: "supportQueues.*name"}
+
+  - it: a queue name with a line break fails
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: "a\nb", title: A}]}]
+    asserts:
+      - failedTemplate: {errorPattern: "supportQueues.*name"}
+
+  - it: a queue name with a line break at its end fails
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: "ab\n", title: A}]}]
+    asserts:
+      - failedTemplate: {errorPattern: "supportQueues.*name"}
 
   - it: two organisations with rules in one namespace fail (a namespace has one list)
     template: templates/support-rules.yaml
@@ -125,4 +164,4 @@ tests:
     set:
       organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app}]}]
     asserts:
-      - hasDocuments: {count: 4}
+      - hasDocuments: {count: 6}

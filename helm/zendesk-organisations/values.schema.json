@@ -95,6 +95,8 @@
               "properties": {
                 "name": {
                   "type": "string",
+                  "maxLength": 63,
+                  "pattern": "^[a-z0-9_-]{1,63}$",
                   "description": "The queue's short name: the option's tag in the help desk."
                 },
                 "title": {

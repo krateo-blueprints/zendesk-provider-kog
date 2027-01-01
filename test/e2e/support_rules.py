@@ -175,6 +175,16 @@ def soon(do, text, limit=30):
     need(r, f"{text} (after {time.time() - start:.1f} s)")
 
 
+def until_refused(do, text, queue, limit=30):
+    start = time.time()
+    while True:
+        r = do()
+        if r.returncode != 0 or time.time() - start > limit:
+            break
+        time.sleep(0.5)
+    unknown(r, f"{text} (after {time.time() - start:.1f} s)", queue)
+
+
 for _ in range(30):
     probe = k("-n", NS, "patch", f"supportrules.{GROUP}", "database", "--type=merge", "--dry-run=server", "-p", '{"spec":{"defaultQueue":"no-such-queue"}}')
     if probe.returncode != 0 and "list of support queues" in probe.stderr:
@@ -198,6 +208,27 @@ for kind, n in (("supportrules", "web-app"), ("supportrules", "database"), ("sup
 need(k("-n", NS, "get", f"supportqueues.{GROUP}", "support-queues", *owner), "the owner reads the list of queues")
 for who, text in ((owner, "the owner"), (person, "a person who raises requests")):
     refused(k("-n", NS, "patch", f"supportqueues.{GROUP}", "support-queues", "--type=merge", "-p", '{"spec":{"queues":[]}}', *who), text + " can't change the list of queues")
+# an administrator's hand edit would leave the form and the check with two different lists
+for what, q in (("another queue", [*QUEUES, {"name": "by-hand", "title": "By hand"}]), ("another title", [{**QUEUES[0], "title": "Renamed"}, *QUEUES[1:]])):
+    r = k("-n", NS, "patch", f"supportqueues.{GROUP}", "support-queues", "--type=merge", "-p", json.dumps({"spec": {"queues": q}}))
+    row(r.returncode != 0 and "Change supportQueues of the organisation" in r.stderr, f"{what} written into the list by hand is refused and names the place to change: " + (r.stderr or r.stdout).strip()[:300])
+need(k("-n", NS, "label", f"supportqueues.{GROUP}", "support-queues", "note=x"), "a change that leaves the list alone passes")
+# control for the two rows on the owner: with a right on the list the same person gets through
+need(k("-n", NS, "create", "role", "queue-writer", "--verb=get,patch", f"--resource=supportqueues.{GROUP}"), "control: a role that may change the list")
+need(k("-n", NS, "create", "rolebinding", "queue-writer", "--role=queue-writer", "--group=web-app-owners"), "control: for the owner's group")
+time.sleep(1)
+need(k("-n", NS, "label", f"supportqueues.{GROUP}", "support-queues", "note2=x", *owner), "control: now the owner can write it, so the refusals above come from the missing right")
+k("-n", NS, "delete", "rolebinding,role", "queue-writer")
+# what the portal needs to find the organisations, and nothing more
+k("-n", NS, "create", "secret", "generic", "zendesk-request-token", "--from-literal=access_token=made-up")
+need(k("-n", NS, "get", f"zendeskrequestconfigurations.{GROUP}", *owner), "the owner lists the organisation's configurations")
+need(k("-n", NS, "get", f"zendeskrequestconfigurations.{GROUP}", "example", *owner), "and reads one")
+refused(k("-n", NS, "get", "secret", "zendesk-request-token", *owner), "the owner can't read the Secret they name")
+refused(k("-n", NS, "label", f"zendeskrequestconfigurations.{GROUP}", "example", "note=x", *owner), "nor change a configuration")
+REQUEST = json.dumps({"apiVersion": f"{GROUP}/v2", "kind": "ZendeskRequest", "metadata": {"name": "by-owner", "namespace": NS},
+                      "spec": {"configurationRef": {"name": "example", "namespace": NS}, "subject": "s", "description": "d", "krateo_reference": "r"}})
+refused(k("create", "--dry-run=server", "-f", "-", *owner, inp=REQUEST), "nor file a request")
+need(k("create", "--dry-run=server", "-f", "-", *person, inp=REQUEST), "control: a person who raises requests can, with the same request")
 refused(write("web-app", *person), "and can't change them")
 refused(k("-n", NS, "get", f"supportrules.{GROUP}", "web-app", "--as=eve", "--as-group=strangers"), "nobody else reads them")
 row(k("-n", NS, "get", "role", "support-rules-owner-database").returncode != 0, "a service without owner groups gives nobody a right")
@@ -234,7 +265,8 @@ soon(lambda: k("-n", "zk-rules-3", "patch", f"supportrules.{GROUP}", "web-app", 
 # ---- a queue leaves the list while a rule names it, and the list is missing
 need(helm(CHART, orgs(OWNED, FREE, supportQueues=[q for q in QUEUES if q["name"] != "network-support"])), "a queue that a rule names is taken off the list")
 same("keeps the rules")
-time.sleep(3)
+until_refused(lambda: k("-n", NS, "patch", f"supportrules.{GROUP}", "database", "--type=merge", "--dry-run=server", "-p", '{"spec":{"defaultQueue":"network-support"}}'), "a new rule can't name it any more", "network-support")
+need(k("-n", NS, "get", f"supportrules.{GROUP}", "web-app", *person), "people still read the rule that names it")
 need(k("-n", NS, "label", f"supportrules.{GROUP}", "web-app", "note=x"), "a change that leaves the rules alone still passes")
 unknown(form("web-app", {**SPEC, "defaultQueue": ""}, *owner), "the next change of the rules has to drop that queue", "network-support")
 need(k("-n", NS, "delete", f"supportqueues.{GROUP}", "support-queues"), "the list is deleted by hand")
@@ -258,6 +290,28 @@ refused(write("web-app", *owner), "its owner has no right any more")
 need(helm(CHART, orgs(OWNED, FREE)), "the entry comes back")
 same("its rules are untouched")
 
+# ---- the same name in two namespaces, one of them without any queue; removing one organisation leaves the other's check
+def twin(x, *queues):
+    return {"name": "twin", "namespace": f"zk-twin-{x}", "tokenSecretRef": {"name": "t"},
+            "supportQueues": [{"name": q, "title": q.capitalize()} for q in queues], "supportRules": [{"blueprint": "web-app"}]}
+
+
+def in_twin(x, q):
+    return k("-n", f"zk-twin-{x}", "patch", f"supportrules.{GROUP}", "web-app", "--type=merge", "-p", json.dumps({"spec": {"defaultQueue": q}}))
+
+
+for x in "ab":   # namespaces that exist already, as an administrator's own do
+    k("create", "ns", f"zk-twin-{x}")
+need(helm(CHART, orgs(OWNED, FREE, others=[twin("a", "only-a"), twin("b")])), "two organisations with the same name in two namespaces, one without queues")
+until_refused(lambda: in_twin("b", "only-a"), "no queues at all: every queue is refused", "only-a")
+need(in_twin("b", ""), "no queues at all: an empty queue is accepted")
+need(in_twin("a", "only-a"), "the other one's own queue is accepted")
+until_refused(lambda: in_twin("a", "no-such-queue"), "and an unknown one is refused there", "no-such-queue")
+need(helm(CHART, orgs(OWNED, FREE, others=[twin("b")])), "the first of the two is removed")
+soon(lambda: in_twin("a", "no-such-queue"), "control: its check is gone, so the refusals above come from the check")
+unknown(in_twin("b", "only-a"), "the other one's check is still there", "only-a")
+same("keeps the rules")
+
 # control: a chart that writes a spec would overwrite the owner's, so the rows above can turn red
 bad = os.path.join(W, "bad")
 shutil.copytree(CHART, bad)
@@ -269,9 +323,10 @@ open(t, "w").write(s.replace(mark, mark.replace("{}", "{defaultQueue: network-su
 r = helm(bad, orgs(OWNED, FREE))
 row((rules("database") or {}).get("spec", {}).get("defaultQueue") == "network-support" or "conflict" in r.stderr, "control: a chart that writes a spec overwrites what was written (Helm 3) or is refused for it (Helm 4), so these checks can fail")
 
+need(k("get", "validatingadmissionpolicy", f"{NS}.example.support-rules", f"{NS}.example.support-queues"), "the organisation's two checks are there")
 need(run("helm", "uninstall", REL, "-n", "krateo-system", "--wait", "--timeout", "3m"), "zendesk-organisations is removed")
 need(run("helm", "uninstall", "zo-crd", "-n", "krateo-system", "--wait", "--timeout", "3m"), "zendesk-organisations-crd is removed")
-row(k("get", "validatingadmissionpolicy", f"krateo-system-{REL}-support-rules-example").returncode != 0, "the check went with zendesk-organisations")
+row(k("get", "validatingadmissionpolicy", f"{NS}.example.support-rules", "--ignore-not-found", "-o", "name").stdout == "" and k("get", "validatingadmissionpolicy", f"{NS}.example.support-queues").returncode != 0, "the check went with zendesk-organisations")
 row(rules("web-app") is not None and rules("database") is not None, "the kind and the rules are still there")
 print(f"RESULT fails={fails}")
 sys.exit(1 if fails else 0)

@@ -58,7 +58,9 @@ Admin hooks (no auth, test only):
                        "contradict_at_page": K|null, "ref_field": ID,
                        "force_cursor": false, "lose_post_response": null,
                        "drop_post_connection": false, "refuse_post": null,
-                       "revoked_bearer": null, "revoked_on": "post|all"}
+                       "revoked_bearer": null, "revoked_on": "post|all", "per_login": false}
+  per_login: true keeps the logins apart, as Zendesk does: a request belongs to the bearer token that filed it, other
+  tokens neither find it in the list nor read it (404), and its description is its first comment.
   lose_post_response: an HTTP status (e.g. 500). The POST is STORED first, then answered with that
   status, as when Zendesk files a request but the response is lost on the way back. A flat body is
   stored too, carrying its krateo_reference in the reference field, so the request IS findable.
@@ -147,6 +149,7 @@ def reset(cfg):
                   "list_status": cfg.get("list_status"), "list_body": cfg.get("list_body"), "list_drop": bool(cfg.get("list_drop")),
                   "lose_post_response": cfg.get("lose_post_response"),
                   "drop_post_connection": bool(cfg.get("drop_post_connection")),
+                  "per_login": bool(cfg.get("per_login")), "login": {},
                   "options": {int(f): list(v) for f, v in (cfg.get("options") or {}).items()},
                   "refuse_post": cfg.get("refuse_post"), "next_id": 5000,
                   "revoked_bearer": cfg.get("revoked_bearer"), "revoked_on": cfg.get("revoked_on", "post")})
@@ -234,6 +237,9 @@ class H(BaseHTTPRequestHandler):
             return u, False   # answered 401 by the caller, exactly as a missing token is
         return u, entry["bearer"]
 
+    def own(self, rid):
+        return not STATE["per_login"] or STATE["login"].get(rid) == self.entry["token"]
+
     def list_comments(self, rid):
         u, bearer = self.record()
         if not accept_ok(self.headers.get("Accept")):
@@ -241,7 +247,7 @@ class H(BaseHTTPRequestHandler):
         if not bearer:
             return self.send(401, {"error": "Couldn't authenticate you"})
         q = parse_qs(u.query)
-        if not any(i["id"] == rid for i in STATE["items"]) and rid not in STATE["comments"]:
+        if not self.own(rid) or not any(i["id"] == rid for i in STATE["items"]) and rid not in STATE["comments"]:
             return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
         thread = [c for c in STATE["comments"].get(rid, []) if c["public"]]   # an end user sees public only
         role = q.get("role", [None])[0]
@@ -275,7 +281,7 @@ class H(BaseHTTPRequestHandler):
         if not bearer:
             return self.send(401, {"error": "Couldn't authenticate you"})
         item = next((i for i in STATE["items"] if i["id"] == rid), None)
-        if item is None or rid in STATE["foreign"]:
+        if item is None or rid in STATE["foreign"] or not self.own(rid):
             return self.send(404, {"error": "RecordNotFound", "description": "Not found"})
         return self.send(200, {"request": item})
 
@@ -375,7 +381,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(401, {"error": "Couldn't authenticate you"})
             if STATE["refuse_put"]:
                 return self.send(int(STATE["refuse_put"]), {"error": "RecordInvalid", "details": "simulated refusal, nothing stored"})
-            item = next((i for i in STATE["items"] if i["id"] == rid), None)
+            item = next((i for i in STATE["items"] if i["id"] == rid and self.own(rid)), None)
             r = (body or {}).get("request") if isinstance(body, dict) else None
             text = ((r or {}).get("comment") or {}).get("body") if isinstance(r, dict) else None
             if item is None or not text:
@@ -420,7 +426,7 @@ class H(BaseHTTPRequestHandler):
             if not bearer:
                 return self.send(401, {"error": "Couldn't authenticate you"})
             q = parse_qs(u.query)
-            items = STATE["items"]
+            items = [i for i in STATE["items"] if self.own(i["id"])]
             if "page[size]" not in q and not STATE["force_cursor"]:
                 # OFFSET mode, as documented when page[size] is omitted.
                 page = int(q.get("page", ["1"])[0])
@@ -495,6 +501,9 @@ class H(BaseHTTPRequestHandler):
                          list(r.get("custom_fields") or []))
             if r.get("priority"):
                 item["priority"] = r["priority"]
+            if STATE["per_login"]:
+                STATE["login"][rid] = self.entry["token"]
+                _add_comment(STATE["comments"], rid, END_USER, r["comment"]["body"], True)
             STATE["items"].insert(0, item)   # newest first, so a walk must page to older items
             return self.send(201, {"request": item})
 

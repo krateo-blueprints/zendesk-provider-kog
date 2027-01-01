@@ -61,7 +61,7 @@ With all `false`, which is the default, the chart renders exactly what it did be
 
 Each kind is generated on its own, so each needs a `<Kind>Configuration` per organisation
 (`ZendeskRequestConversationConfiguration`, `ZendeskRequestHistoryConfiguration`, `ZendeskRequestReplyConfiguration`) naming the **same** token
-Secret: one end-user token, no new credential. `zendesk-organisations` renders them
+Secret: one end-user token, no new credential. Give every organisation a help desk login of its own and never share one: requests are found among those of the login, so two organisations with one login would find each other's. `zendesk-organisations` renders them
 (`organisations[].conversation` / `.reply`, below).
 
 ## End-user request tokens
@@ -146,11 +146,11 @@ organisations:
 
 - **Rules: the chart creates the object with an empty `spec` and never writes its content.** An update keeps what the owner wrote.
 - **Rules are never deleted by the chart**: they stay when their entry or the chart is removed, and when you go back to an older version. Delete an object by hand when nobody needs it any more. Before you go back to a version older than 0.8.0, take `supportRules` and `supportQueues` out of the values: those versions refuse the keys.
-- **Queues: the chart writes the list** into the object `support-queues`. Change the value, not the object. Only administrators can write it.
-- **A queue that is not in the list is refused when the rule is saved**, with a message that names it, in the portal and through the API: the chart installs a `ValidatingAdmissionPolicy` per organisation that carries the same queues. Another organisation's queues do not count. Without `supportQueues` no rule can name a queue. A change of the list takes effect a few seconds after the update.
+- **Queues: an administrator adds or removes one in one place, `organisations[].supportQueues`** in the chart's values. The chart writes the list into the object `support-queues`, and that is what the portal shows. A change made in the object itself is refused with a message that names the value. If someone deletes the object, the check goes on working and the next update of the chart creates it again; until then the portal has no list to show.
+- **A queue that is not in the list is refused when the rule is saved**, with a message that names it, in the portal and through the API: the chart installs a `ValidatingAdmissionPolicy` per organisation that carries the same queues. Another organisation's queues do not count. Without `supportQueues` no rule can name a queue; rules without queues are still accepted. A change of the list takes effect a few seconds after the update, so a new queue can be refused for that moment.
 - **When a queue leaves the list while a rule still names it, nothing is changed for you** and nothing refuses the removal: the rule stays as it is. The client that files a request passes over such a queue (see below), and the owner's next change of the rule has to drop it.
 - **The list must match the help desk.** Nothing compares the two; Zendesk refuses a request with a queue, category or subcategory its dropdown does not have.
-- **Rights.** `ownerGroups` get `get`, `update` and `patch` on their own `SupportRules` object, never `create` or `delete`, and `get` on the list. `requesterGroups` get `get` on both kinds, by name.
+- **Rights.** `ownerGroups` get `get`, `update` and `patch` on their own `SupportRules` object, never `create` or `delete`, `get` on the list, and `get` and `list` on the organisation's `ZendeskRequestConfiguration` objects, by which the portal finds the organisations. Those hold the name of the token's Secret, not the token. `requesterGroups` get `get` on both kinds, by name.
 - **The queue for a request**: the category's `queue`; without one, `defaultQueue`; without that, the queue the service itself names; without that, none. An empty text and a queue that is not in the list count as none. The client that files the request (the portal) reads the rules and writes `spec.queue`, `spec.category` and `spec.subcategory`; this chart does not route.
 - Both kinds are always in the group `zendesk.ogen.krateo.io`, whatever `resourceGroup` says: they are not generated.
 

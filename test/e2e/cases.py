@@ -778,9 +778,68 @@ def history_case(name):
     return res["pass"]
 
 
+def same_reference_case(name):
+    """Two organisations with two logins file a request with the SAME reference: each gets and reads only its own ticket.
+    Control: a third organisation that shares the first one's login finds the first one's ticket and files nothing."""
+    logins = {"zk-login-a": "login-a", "zk-login-b": "login-b", "zk-login-shared": "login-a"}
+    kinds = ("zendeskrequestconversations", "zendeskrequests")
+
+    def put(ns, kind, name_, spec, version="v1alpha1"):
+        body = json.dumps({"apiVersion": f"{GROUP}/{version}", "kind": kind, "spec": spec,
+                           "metadata": {"name": name_, "namespace": ns, "annotations": {"krateo.io/deletion-policy": "orphan"}}})
+        k("apply", "-f", "-", inp=body)
+
+    def wait(ns, plural, name_, ready=True):
+        for _ in range(48 if ready else 12):
+            o = json.loads(k("-n", ns, "get", f"{plural}.{GROUP}", name_, "-o", "json"))
+            if any(c["type"] == "Ready" and c["status"] == "True" for c in (o.get("status") or {}).get("conditions", [])):
+                return True, o["status"]
+            time.sleep(5)
+        return False, o.get("status") or {}
+    admin("POST", "/_admin/reset", {"fill": 0, "per_login": True, "force_cursor": FORCE})
+    ensure_configuration("ZendeskRequestConversationConfiguration")   # waits until the kind is served
+    got = {}
+    for ns, login in logins.items():
+        k("create", "namespace", ns, check=False)
+        k("-n", ns, "create", "secret", "generic", "zendesk-request-token", f"--from-literal=access_token={login}", check=False)
+        for kind in ("ZendeskRequestConfiguration", "ZendeskRequestConversationConfiguration"):
+            put(ns, kind, "e2e", {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": ns, "key": "access_token"}}}})
+        ref = {"configurationRef": {"name": "e2e", "namespace": ns}}
+        put(ns, "ZendeskRequest", "same", {**ref, "subject": f"title of {ns}", "description": f"text of {ns}", "krateo_reference": "tok-same"}, "v2")
+        ok, st = wait(ns, "zendeskrequests", "same")
+        got[ns] = {"ready": ok, "id": st.get("id")}
+        if ok:
+            put(ns, "ZendeskRequestConversation", "same", {**ref, "request_id": int(st["id"])})
+            ok, cs = wait(ns, "zendeskrequestconversations", "same")
+            got[ns].update(read=ok, comments=[c.get("body") for c in cs.get("comments") or []])
+    a, b, shared = (got[n] for n in logins)
+    if b["ready"]:   # the first organisation asks for the other one's ticket by its number
+        put("zk-login-a", "ZendeskRequestConversation", "not-mine", {"configurationRef": {"name": "e2e", "namespace": "zk-login-a"}, "request_id": int(b["id"])})
+        foreign_ready, foreign = wait("zk-login-a", "zendeskrequestconversations", "not-mine", ready=False)
+    else:
+        foreign_ready, foreign = True, {}
+    titles = {str(i["id"]): i["subject"] for i in admin("GET", "/_admin/store")}
+    _, _, posts = calls()
+    checks = {
+        "each_ready": a["ready"] and b["ready"],
+        "two_tickets": a["id"] != b["id"],
+        "own_title": all(titles.get(str(got[n]["id"]), "").endswith(f"title of {n}") for n in ("zk-login-a", "zk-login-b")),
+        "own_comments": all(got[n].get("comments") == [f"text of {n}"] for n in ("zk-login-a", "zk-login-b")),
+        "each_filed_once": [p["token"] for p in posts] == ["login-a", "login-b"],
+        "other_number_reads_nothing": not foreign_ready and not foreign.get("comments"),
+        "control_shared_login_gets_the_other_ticket": shared["id"] == a["id"] and shared.get("comments") == ["text of zk-login-a"],
+    }
+    for ns in logins:   # their controllers re-read on every resync, and later cases count the calls
+        for plural in kinds:
+            k("-n", ns, "delete", f"{plural}.{GROUP}", "--all", "--wait=true", check=False)
+    res = {"case": name, "got": got, "titles": titles, "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    return res["pass"]
+
+
 SPECIAL = {"queue": queue_case, "category": category_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
            "revoked-delete": token_case, "forbidden-delete": forbidden_delete,
-           "conversation": conversation_case, "history": history_case, "reply": reply_case, "reply-lost": reply_lost_case}
+           "conversation": conversation_case, "history": history_case, "reply": reply_case, "reply-lost": reply_lost_case, "same-reference": same_reference_case}
 
 
 if __name__ == "__main__":
