@@ -36,7 +36,8 @@
 # organisation's namespace, support-queues; change them here, not in the object. supportRules (default none): one SupportRules
 # object per entry, named after the blueprint, with the categories people choose from and the queue each goes to. The chart
 # creates it empty and never writes its content, so an update keeps what the owner wrote; it also stays when the entry or the
-# chart is removed. A rule that names a queue outside supportQueues is refused when it is saved.
+# chart is removed. A rule that names a queue outside supportQueues is refused when it is saved,
+# by a ValidatingAdmissionPolicy per organisation that carries the same list.
 # ownerGroups may read and change that one object, and can't create or delete any; without ownerGroups only
 # administrators change it. requesterGroups may read both kinds by name. Install the chart zendesk-organisations-crd first:
 # it brings both kinds.

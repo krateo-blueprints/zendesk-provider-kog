@@ -55,8 +55,27 @@ tests:
         documentIndex: 5
       - equal: {path: spec.validationActions, value: [Deny]}
         documentIndex: 6
-      - equal: {path: spec.paramRef, value: {name: support-queues, parameterNotFoundAction: Deny}}
+      - equal: {path: spec.matchResources.namespaceSelector.matchLabels, value: {kubernetes.io/metadata.name: zendesk-example}}
         documentIndex: 6
+
+  - it: the check carries the organisation's queues and reads no object (that would need a right in all namespaces)
+    template: templates/support-rules.yaml
+    documentIndex: 2
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: a, title: A}, {name: b-c, title: B}], supportRules: [{blueprint: web-app}]}]
+    asserts:
+      - isKind: {of: ValidatingAdmissionPolicy}
+      - notExists: {path: spec.paramKind}
+      - equal:
+          path: spec.variables[1]
+          value: {name: unknown, expression: "variables.used.filter(q, q != '' && !(q in [\"a\",\"b-c\"]))"}
+
+  - it: a badly written queue name fails
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: "a'b", title: A}]}]
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[0\\].supportQueues\\[0\\].name must be"}
 
   - it: two organisations with rules in one namespace fail (a namespace has one list)
     template: templates/support-rules.yaml
