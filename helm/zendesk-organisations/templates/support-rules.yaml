@@ -1,8 +1,7 @@
 {{- /*
   organisations[].supportQueues: per organisation one SupportQueues object, always named support-queues, with the queues of
   the help desk. Only the chart writes it: change the value, not the object. Helm would not put a hand edit back, so a second
-  ValidatingAdmissionPolicy refuses a list that differs from the annotation the chart writes with it. That holds off
-  mistakes, not a determined administrator.
+  ValidatingAdmissionPolicy refuses a list that differs from the annotation the chart writes with it.
 
   organisations[].supportRules: per organisation and service, one SupportRules object in the organisation's namespace,
   named after the service's blueprint, and, with ownerGroups, the right to change that one object.

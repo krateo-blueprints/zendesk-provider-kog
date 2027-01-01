@@ -221,7 +221,7 @@ kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.z
     | group_by(.) | .[] | "\(.[0]) \(length)"'
 ```
 - **Supported: Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). Without the kind the install or update stops before it changes anything, with a message that names the missing kind and this setting. With `"0"` Kyverno is not needed.
-- **After you switch a period on, check that the clean-up runs.** `LAST_RUN` moves with every run of `retention.schedule`; look again after the next one, and whenever you change the schedule or update Kyverno. If it doesn't move, read the log of Kyverno's cleanup controller.
+- **After you switch a period on, check that the clean-up runs.** `LAST_RUN` moves with every run of `retention.schedule`; look again after the next one, and whenever you change the schedule or update Kyverno. If it doesn't move, read the log of Kyverno's cleanup controller, remove the cause, then restart the cleanup controller.
 
 ```sh
 kubectl get namespaceddeletingpolicies.policies.kyverno.io -A -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,LAST_RUN:.status.lastExecutionTime
