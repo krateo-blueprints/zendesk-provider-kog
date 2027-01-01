@@ -430,24 +430,33 @@ the rules when `conversation` / `reply` are set):
    `spec.request_id`, `spec.body`, optional `spec.solved`, and a client-generated UUID in `spec.reference`.
    Poll the CR until `Ready=True` (`status.id` is the comment id). Generate a new UUID for each new reply.
 
-### `SupportRules` (`zendesk.ogen.krateo.io/v1alpha1`)
+### `SupportRules` and `SupportQueues` (`zendesk.ogen.krateo.io/v1alpha1`)
 
-Not generated and read by no controller: the chart `zendesk-organisations-crd` brings the kind, `zendesk-organisations` creates
-one empty object per service (`organisations[].supportRules`), the service's owner fills it in, and the client that files a
-request reads it. `metadata.name` is the name of the service's blueprint (the label `krateo.io/composition-definition-name` on
-its orders), the namespace is the organisation's. `spec` and everything in it is optional unless marked.
+Not generated and read by no controller: the chart `zendesk-organisations-crd` brings the kinds. `zendesk-organisations` creates
+one empty `SupportRules` per service (`organisations[].supportRules`), the service's owner fills it in, and the client that
+files a request reads it. `metadata.name` is the name of the service's blueprint (the label
+`krateo.io/composition-definition-name` on its orders), the namespace is the organisation's. `spec` and everything in it is
+optional unless marked.
 
-| field | type | notes |
+| `SupportRules` field | type | notes |
 |---|---|---|
-| `defaultQueue` | string, `^[a-z0-9_-]{1,63}$` | for requests whose category has no queue; empty: the queue the service itself names |
+| `defaultQueue` | string, `^([a-z0-9_-]{1,63})?$` | for requests whose category has no queue; empty: the queue the service itself names |
 | `categories` | list, at most 50, one per `name` | what people choose from, in this order |
 | `categories[].name` | string (**required**), `^[a-z0-9_-]{1,63}$` | the option's tag in the help desk, sent as `spec.category` |
 | `categories[].title` | string (**required**), 1 to 80 characters | what people see; each title once, no spaces at its start or end |
 | `categories[].description` | string, at most 200 characters | helps people choose |
-| `categories[].queue` | string, `^[a-z0-9_-]{1,63}$` | sent as `spec.queue`; empty: `defaultQueue` |
-| `categories[].subcategories` | set of strings, at most 30, `^[a-z0-9_-]{1,63}$` each | the options' tags, sent as `spec.subcategory` |
+| `categories[].queue` | string, `^([a-z0-9_-]{1,63})?$` | sent as `spec.queue`; empty: `defaultQueue` |
+| `categories[].subcategories` | list, at most 30, one per `name` | finer choices, in this order |
+| `categories[].subcategories[].name`, `.title` | as for a category, both **required** | the option's tag, sent as `spec.subcategory`, and what people see; each title once in its category |
 
-An optional field without a value is left out: an empty string is refused.
+`SupportQueues` is one object per organisation, always named `support-queues`, written by the chart from
+`organisations[].supportQueues`:
+
+| `SupportQueues` field | type | notes |
+|---|---|---|
+| `queues` | list, at most 100, one per `name` | the queues that exist in the help desk |
+| `queues[].name` | string (**required**), `^[a-z0-9_-]{1,63}$` | the option's tag in the queue dropdown |
+| `queues[].title` | string (**required**), 1 to 80 characters | what people see; each title once |
 
 ## Zendesk operations
 

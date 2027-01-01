@@ -85,10 +85,29 @@
             "type": "boolean",
             "description": "Also render a ZendeskRequestReplyConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestReply kind (zendesk-kog restDefinitions.reply.enabled) can add comments. Adds the kind's Role rules to requesterGroups. Default false."
           },
+          "supportQueues": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "The queues that exist in the help desk, for this organisation: the only ones its support rules may name. Written into the one SupportQueues object of the namespace, support-queues. Needs the chart zendesk-organisations-crd.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The queue's short name: the option's tag in the help desk."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The words people see."
+                }
+              }
+            }
+          },
           "supportRules": {
             "type": "array",
             "maxItems": 200,
-            "description": "The services whose categories and support queues can be edited in this organisation: one empty SupportRules object per entry. Needs the chart zendesk-organisations-crd.",
+            "description": "The services whose categories and support queues can be edited in this organisation: one SupportRules object per entry, created empty. Needs the chart zendesk-organisations-crd.",
             "items": {
               "type": "object",
               "additionalProperties": false,

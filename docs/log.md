@@ -18,8 +18,10 @@ Curated history; release notes live in GitHub Releases.
 
 **New, off by default** (`zendesk-organisations`): `organisations[].supportRules` gives the owner of a service one object,
 `SupportRules`, for the categories people choose from and the queue of each. The chart creates it empty and never writes its
-content ([configuration](./configuration.md#support-rules-categories-and-queues-per-service)). The kind comes in a third
-chart, `zendesk-organisations-crd`, installed first. Without `supportRules` nothing changes and the third chart is not needed.
+content. `organisations[].supportQueues` lists the queues that exist in the help desk (`SupportQueues`); a rule that names
+another one is refused when it is saved ([configuration](./configuration.md#support-rules-categories-and-queues-per-service)).
+Both kinds come in a third chart, `zendesk-organisations-crd`, installed first. Without the two settings nothing changes and
+the third chart is not needed.
 
 ## 2027-01-01 — 0.7.0: set your own Zendesk numbers; copies of closed requests can be deleted after a set time
 

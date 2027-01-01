@@ -33,7 +33,7 @@ Details in [docs/overview.md](./docs/overview.md) and
 | `helm/zendesk-kog/` | Helm chart: the `ZendeskRequest` `RestDefinition`, its OAS asset (ConfigMap), `values.schema.json`, helm-unittest tests. Renders nothing until `restDefinitions.request.enabled=true`. |
 | `helm/zendesk-kog/assets/request.yaml` | The hand-curated Zendesk Requests OpenAPI subset; `servers[0].url` is `zendesk.baseUrl`. |
 | `helm/zendesk-organisations/` | Helm chart: one `ZendeskRequestConfiguration` per organisation, naming its token Secret (never holding it), optional requester RBAC, and optional token rotation with External Secrets Operator. Install it after zendesk-kog. See [configuration](docs/configuration.md#organisations-the-zendesk-organisations-chart). |
-| `helm/zendesk-organisations-crd/` | Helm chart: the `SupportRules` kind, the support categories and queues of one service. Needed only with `organisations[].supportRules`; install it before zendesk-organisations. |
+| `helm/zendesk-organisations-crd/` | Helm chart: the `SupportRules` and `SupportQueues` kinds, the support categories and queues of a service. Needed only with `organisations[].supportRules` or `.supportQueues`; install it before zendesk-organisations. |
 | `samples/` | A `ZendeskRequestConfiguration` and a `ZendeskRequest`; optionally a `ZendeskRequestConversation`, a `ZendeskRequestReply` and a `SupportRules`. |
 
 ### Removed in this release

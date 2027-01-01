@@ -258,10 +258,10 @@ rules:
     resources: [zendeskrequests]
     verbs: [get, list, watch, create]
 {{- if $o.supportRules }}
-  # SupportRules: the categories and queues a requester chooses from (templates/support-rules.yaml). Read only.
+  # The categories and queues a request is filed with (templates/support-rules.yaml), read by name. Read only.
   - apiGroups: [zendesk.ogen.krateo.io]
-    resources: [supportrules]
-    verbs: [get, list]
+    resources: [supportrules, supportqueues]
+    verbs: [get]
 {{- end }}
 {{- if $o.conversation }}
   # ZendeskRequestConversation: one CR per request, whose status mirrors its public comments (read as the same end user).

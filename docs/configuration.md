@@ -32,7 +32,7 @@ optional and off by default (mapped to `assets/conversation.yaml` and `assets/re
 | `restDefinitions.request.kind` | `ZendeskRequest` | generated Kind. |
 | `restDefinitions.request.referenceFieldId` | `0` (required) | id of the "Krateo reference" custom ticket field (Text, "Customers can edit") holding the correlation token; it belongs to your instance, so there is no default. It must be visible and editable to end users, or Zendesk silently discards the value and the request cannot be correlated. `0` fails rendering. |
 | `restDefinitions.request.queue.fieldId` | `null` | numeric id of the end-user visible "Krateo queue" dropdown custom field, whose option tags equal the queue names (e.g. `openstack-support`); a Zendesk trigger assigns the group from the tag. Set: `spec.queue` is accepted and sent as that field's value on create, and read back into `status.queue`. `null`: the CRD has no `spec.queue` property, so a CR cannot set it (`status.queue` stays declared, empty). Switching between set and null is an ordinary upgrade. |
-| `restDefinitions.request.category.fieldId` | `null` | numeric id of an end-user visible dropdown custom field for the category, on the form the requests use. Set: `spec.category` is accepted and sent on create as the option's tag, and Zendesk refuses a tag the dropdown does not have; `null`: the CRD has no `spec.category`. It is not read back into `status`. |
+| `restDefinitions.request.category.fieldId` | `null` | numeric id of an end-user visible dropdown custom field for the category, on the form the requests use. Set: `spec.category` is accepted and sent on create as the option's tag, and Zendesk refuses a tag the dropdown does not have; `null`: the CRD has no `spec.category`. It is not read back into `status`: to see that Zendesk kept it (the field must be on the request's form and editable by end users), look at the ticket. |
 | `restDefinitions.request.subcategory.fieldId` | `null` | the same for the subcategory. Every value needs a custom field of its own: the same id twice fails rendering. |
 | `restDefinitions.request.ticketFormId` | `null` | ticket form to file requests with. `null` or `0` sends no `ticket_form_id` (the brand's default form). On an instance with custom ticket forms a custom field is applied only if it is on the request's form. `ticket_form_id` is enterprise-only, and Zendesk applies it for end users only when the form is end-user visible. Install-time only; a CR cannot set it. |
 | `restDefinitions.request.subjectPrefix` | `""` | prepended to every request subject, e.g. `"[e2e] "` on test installs so their tickets are recognisable in the agents' queue. JSON-escaped into the `requestTransform`. |
@@ -95,6 +95,7 @@ typed by a closed `values.schema.json` (unknown keys are rejected).
 | `organisations[].listReaderGroups` | — | required with `list`; the groups that read the list object (`zendeskrequestoverviews` get/list/watch, `zendeskrequestoverviewconfigurations` get/list): the organisation's administrators. The list holds every request of the organisation the contact may see, also those sent by mail. |
 | `organisations[].organizationId` | — | the organisation's number in the service desk; required with `list`. It goes into the path of the call, so a login of another organisation is refused. |
 | `organisations[].displayName` | `name` | the organisation's name as the portal shows it (annotation `zendesk.krateo.io/organization` on the list object). |
+| `organisations[].supportQueues` | `[]` | `{name, title}` each: the queues that exist in the help desk, the only ones the organisation's support rules may name ([below](#support-rules-categories-and-queues-per-service)). At most 100. Needs the chart `zendesk-organisations-crd`. |
 | `organisations[].supportRules` | `[]` | the services whose support categories and queues can be edited in this organisation ([below](#support-rules-categories-and-queues-per-service)). Needs the chart `zendesk-organisations-crd`; without it the install or update stops before it changes anything. |
 | `organisations[].supportRules[].blueprint` | — | the name of the service's blueprint (its `CompositionDefinition`), a DNS-1123 label. It becomes the object's name; twice in one namespace fails rendering. |
 | `organisations[].supportRules[].ownerGroups` | `[]` | groups that may read and change this one object. Empty: only administrators can change it. |
@@ -121,7 +122,8 @@ kubectl create secret generic zendesk-request-token -n <organisation-namespace> 
 ### Support rules: categories and queues per service
 
 A `SupportRules` object holds, for one service, the categories people choose from when they ask for help and the support
-queue each category goes to. Install the chart that brings the kind first, then name the services:
+queue each category goes to. A `SupportQueues` object holds the queues of the help desk, one list per organisation. Install
+the chart that brings both kinds first, then name the queues and the services:
 
 ```console
 $ helm install zendesk-organisations-crd oci://ghcr.io/krateo-blueprints/charts/zendesk-organisations-crd \
@@ -134,19 +136,26 @@ organisations:
     namespace: zendesk-example
     tokenSecretRef: {name: zendesk-request-token}
     requesterGroups: [people]
+    supportQueues:
+      - {name: general-support, title: General support}
+      - {name: network-support, title: Network support}
     supportRules:
       - blueprint: web-app
         ownerGroups: [web-app-owners]
 ```
 
-- **The chart creates the object empty and never writes its content.** An update keeps what the owner wrote.
-- **The object is never deleted by the chart**: it stays when its entry or the chart is removed, and when you go back to an older version. Delete it by hand when nobody needs it any more. Before you go back to a version older than 0.8.0, take `supportRules` out of the values: those versions refuse the key.
-- **Rights.** `ownerGroups` get `get`, `update` and `patch` on their own object only, never `create` or `delete`. `requesterGroups` get `get` and `list`.
-- **The queue for a request**: the category's `queue`; without one, `defaultQueue`; without that, the queue the service itself names. The client that files the request (the portal) reads the rules and writes `spec.queue`, `spec.category` and `spec.subcategory`; this chart does not route.
-- **Names must exist in the help desk.** The kind checks how a name is written, not whether the dropdown has such an option; Zendesk refuses a request with an unknown one.
-- The kind is always in the group `zendesk.ogen.krateo.io`, whatever `resourceGroup` says: it is not one of the generated kinds.
+- **Rules: the chart creates the object with an empty `spec` and never writes its content.** An update keeps what the owner wrote.
+- **Rules are never deleted by the chart**: they stay when their entry or the chart is removed, and when you go back to an older version. Delete an object by hand when nobody needs it any more. Before you go back to a version older than 0.8.0, take `supportRules` and `supportQueues` out of the values: those versions refuse the keys.
+- **Queues: the chart writes the list** into the object `support-queues`. Change the value, not the object. Only administrators can write it.
+- **A queue that is not in the list is refused when the rule is saved**, with a message that names it, in the portal and through the API: a `ValidatingAdmissionPolicy` checks each rule against the list in its own namespace. Another organisation's list does not count. Without a list no rule can be changed; the chart always creates one, if need be an empty one.
+- **When a queue leaves the list while a rule still names it, nothing is changed for you** and nothing refuses the removal: the rule stays as it is. The client that files a request passes over such a queue (see below), and the owner's next change of the rule has to drop it.
+- **The list must match the help desk.** Nothing compares the two; Zendesk refuses a request with a queue, category or subcategory its dropdown does not have.
+- **Rights.** `ownerGroups` get `get`, `update` and `patch` on their own `SupportRules` object, never `create` or `delete`, and `get` on the list. `requesterGroups` get `get` on both kinds, by name.
+- **The queue for a request**: the category's `queue`; without one, `defaultQueue`; without that, the queue the service itself names; without that, none. An empty text and a queue that is not in the list count as none. The client that files the request (the portal) reads the rules and writes `spec.queue`, `spec.category` and `spec.subcategory`; this chart does not route.
+- **Who installs the chart** needs, besides the usual rights, `get` on `supportqueues` in all namespaces: the API server asks for it when a policy reads such objects.
+- Both kinds are always in the group `zendesk.ogen.krateo.io`, whatever `resourceGroup` says: they are not generated.
 
-The fields and their limits are in [api](./api.md#supportrules-zendeskogenkrateioiov1alpha1), a filled example in `samples/60-support-rules.yaml`.
+The fields and their limits are in [api](./api.md#supportrules-and-supportqueues-zendeskogenkrateioiov1alpha1), filled examples in `samples/60-support-rules.yaml`.
 
 ### Token rotation (External Secrets Operator)
 

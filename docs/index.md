@@ -26,7 +26,7 @@ Three Helm charts ship from this repo:
 - `zendesk-organisations`: one `ZendeskRequestConfiguration` per organisation, naming the
   Secret with its end-user token, with optional requester RBAC and optional token rotation
   by External Secrets Operator, and the support rules of its services.
-- `zendesk-organisations-crd`: the `SupportRules` kind, needed only with those support rules.
+- `zendesk-organisations-crd`: the `SupportRules` and `SupportQueues` kinds, needed only with those support rules.
 
 ## The bundle (start here)
 
@@ -51,8 +51,8 @@ Three Helm charts ship from this repo:
   `values.yaml`; `tests/request_test.yaml` is the helm-unittest suite.
 - `helm/zendesk-organisations/`: the organisations chart. `templates/organisations.yaml`
   renders the per-organisation objects; `tests/organisations_test.yaml` is its suite.
-- `helm/zendesk-organisations-crd/`: the `SupportRules` kind.
-- `samples/`: a `ZendeskRequestConfiguration` and a `ZendeskRequest`; `60-support-rules.yaml` is a `SupportRules`.
+- `helm/zendesk-organisations-crd/`: the `SupportRules` and `SupportQueues` kinds.
+- `samples/`: a `ZendeskRequestConfiguration` and a `ZendeskRequest`; `60-support-rules.yaml` is a `SupportQueues` and a `SupportRules`.
 - `docs/ARCHITECTURE.md`: the flow diagram.
 
 ## Design notes

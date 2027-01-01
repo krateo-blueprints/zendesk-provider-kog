@@ -47,7 +47,7 @@ point: without this the suite passed while production refused every lookup. The 
 | `lost-response` | the POST is filed, then answered 500 | **exactly 1 POST**, still 1 after `LOST_HOLD` s (default 120), Ready=False `CreateOutcomeUnknown` |
 | `lost-connection` | the POST is filed, then the connection closes with no response | the same as `lost-response`, reached through a transport error |
 | `queue` | two CRs, one with `spec.queue: openstack-support`, one without (the chart installed with `queue.fieldId=90000000000003`, the id `cases.py` expects) | both Ready; exactly 2 POSTs; the first carries `{id: 90000000000003, value: openstack-support}` in `custom_fields`, the second has no such entry; `status.queue` reads back `openstack-support` for the first and is absent for the second |
-| `category` | four CRs: queue, category and subcategory; a category alone; none; a category the dropdown does not have (the chart installed with `category.fieldId=90000000000004`, `subcategory.fieldId=90000000000005`) | the first three Ready, each filed once with exactly the values it has; the fourth is refused (422), not Ready and **not stored** |
+| `category` | four CRs: queue, category and subcategory; a category alone; none; a category the dropdown does not have (the chart installed with `category.fieldId=90000000000004`, `subcategory.fieldId=90000000000005`) | the first three Ready, each filed once with exactly the values it has, checked in the stored ticket (`status` does not show category and subcategory); the fourth is refused (422), not Ready and **not stored** |
 | `conversation` | a thread of 3 public comments and 1 private, request 1000 (chart installed with `restDefinitions.conversation.enabled`) | a `ZendeskRequestConversation` Ready; `status.comments` holds the 3 public comments, oldest first, with roles `requester` / `other` / `requester`; every call a GET with `page[size]=100` and `sort=-created_at`; only the end-user bearer; the CRD plurals are `zendeskrequestconversations` and `zendeskrequestreplies` |
 | `reply` | request 1000 (chart installed with `restDefinitions.reply.enabled`) | a `ZendeskRequestReply` with `solved: true` Ready; **exactly one** PUT whose body is `{"request": {"comment": {"body": ...}, "solved": true}}` and nothing else, the comment text ending in `[krateo-ref: <reference>]`; one comment stored; still one PUT a full resync after Ready; only the end-user bearer; no POST |
 | `reply-lost` | the PUT is stored, then answered 500 | **exactly 1 PUT and 1 comment** after `LOST_HOLD` s; Ready=True (found by its reference) or Ready=False `CreateOutcomeUnknown`; the outcome is printed |
@@ -61,8 +61,9 @@ point: without this the suite passed while production refused every lookup. The 
 | `list` (needs `restDefinitions.list.enabled` and `zendesk-organisations`; not in `all`) | an organisation's list, one page: 3, 250 and 0 requests, an answer without `count`, no answer, 401, 403, 429, 500, an error body, two organisations in one answer, another organisation's number | the 100 that changed last, `total` 250, `truncated`; unchanged over a read; every bad answer leaves the previous list and a CR that is not Ready; only the reader groups read it, nobody writes; only GET; no subject in events or logs, no address anywhere. `ci.sh` also checks that the kind does not exist while the flag is off |
 
 `support_rules.py <zendesk-organisations-crd chart> <zendesk-organisations chart> <example>` (run by `ci.sh` after the list case)
-checks the `SupportRules` kind: what it refuses and in which words, who may change which object, and that an update, the way
-back to 0.7.0 and a removed entry keep what the owner wrote.
+checks the kinds `SupportRules` and `SupportQueues`: what they refuse and in which words, who may change which object, that a
+queue outside the organisation's list is refused, and that an update, the way back to 0.7.0 and a removed entry keep what the
+owner wrote.
 
 The token cases rotate the `zendesk-request-token` Secret between two fake values, so they also
 prove the controller picks up a rotated token. They always restore the original value.

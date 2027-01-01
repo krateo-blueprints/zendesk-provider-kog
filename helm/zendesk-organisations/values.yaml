@@ -15,6 +15,8 @@
 #       conversation: true                # optional: also a ZendeskRequestConversationConfiguration (same token Secret)
 #       reply: true                       # optional: also a ZendeskRequestReplyConfiguration (same token Secret)
 #       history: true                     # optional: also a ZendeskRequestHistoryConfiguration (same token Secret)
+#       supportQueues:                    # optional: the queues of the help desk that support rules may name
+#         - {name: general-support, title: General support}
 #       supportRules:                     # optional: services whose categories and support queues can be edited
 #         - blueprint: web-app            # the service's blueprint (its CompositionDefinition's name)
 #           ownerGroups: [web-app-owners] # optional: groups that may change this one object
@@ -30,12 +32,14 @@
 # token Secret (one end-user token, no new credential), and add the kind's rules to requesterGroups'
 # Role. Set them only where zendesk-kog enables restDefinitions.conversation / restDefinitions.reply / restDefinitions.history.
 #
-# supportRules (default none): one SupportRules object per entry, named after the blueprint, in the organisation's
-# namespace. It holds the categories people choose from and the queue each goes to. The chart creates it empty and never
-# writes its content, so an update keeps what the owner wrote; it also stays when the entry or the chart is removed.
+# supportQueues (default none): the queues that exist in the help desk. They go into the one SupportQueues object of the
+# organisation's namespace, support-queues; change them here, not in the object. supportRules (default none): one SupportRules
+# object per entry, named after the blueprint, with the categories people choose from and the queue each goes to. The chart
+# creates it empty and never writes its content, so an update keeps what the owner wrote; it also stays when the entry or the
+# chart is removed. A rule that names a queue outside supportQueues is refused when it is saved.
 # ownerGroups may read and change that one object, and can't create or delete any; without ownerGroups only
-# administrators change it. requesterGroups may read the organisation's rules. Install the chart
-# zendesk-organisations-crd first: it brings the kind.
+# administrators change it. requesterGroups may read both kinds by name. Install the chart zendesk-organisations-crd first:
+# it brings both kinds.
 organisations: []
 
 # The Zendesk instance and the PUBLIC OAuth client the organisations' tokens were authorized with.

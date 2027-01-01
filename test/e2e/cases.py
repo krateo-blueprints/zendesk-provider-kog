@@ -404,8 +404,15 @@ def category_case(name):
         for n in [*want, "cat-unknown"]:
             if any(f.get("value") == "tok-" + n for f in fields):
                 sent.setdefault(n, []).append({ids[f["id"]]: f["value"] for f in fields if f.get("id") in ids})
+
+    def ticket(n):
+        stored = admin("GET", "/_admin/store")
+        for i in stored if isinstance(stored, list) else stored.get("items", []):
+            if any(f.get("value") == "tok-" + n for f in i.get("custom_fields", [])):
+                return {ids[f["id"]]: f["value"] for f in i["custom_fields"] if f.get("id") in ids}
     for n, values in want.items():
         checks[n + "_sent_once"] = sent.get(n) == [values]
+        checks[n + "_in_the_ticket"] = ticket(n) == values   # status does not show the two fields: the ticket is the proof
     checks["unknown_was_sent"] = bool(sent.get("cat-unknown")) and sent["cat-unknown"][0] == {"category": "no-such-category"}
     checks["unknown_not_ready"] = (c.get("Ready") or {}).get("status") != "True"
     checks["unknown_not_stored"] = stored_copies("tok-cat-unknown") == 0

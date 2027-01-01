@@ -10,7 +10,16 @@ tests:
     asserts:
       - hasDocuments: {count: 0}
 
-  - it: an empty object per service, and the owner's right to change that one object
+  - it: a list without rules renders the list alone
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportQueues: [{name: general, title: General}]}]
+    asserts:
+      - hasDocuments: {count: 1}
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: SupportQueues, name: support-queues, namespace: zendesk-example}
+      - equal: {path: spec, value: {queues: [{name: general, title: General}]}}
+
+  - it: the list, an empty object per service, the owner's right to change that one object, and the rule that checks the queues
     template: templates/support-rules.yaml
     set:
       organisations:
@@ -21,27 +30,44 @@ tests:
             - {blueprint: web-app, ownerGroups: [web-app-owners]}
             - {blueprint: database}
     asserts:
-      - hasDocuments: {count: 4}
+      - hasDocuments: {count: 7}
+      - equal: {path: spec, value: {queues: []}}
+        documentIndex: 0
       - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: SupportRules, name: web-app, namespace: zendesk-example}
-        documentIndex: 0
-      - notExists: {path: spec}
-        documentIndex: 0
+        documentIndex: 1
+      - equal: {path: spec, value: {}}
+        documentIndex: 1
       - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
-        documentIndex: 0
-      - isKind: {of: Role}
         documentIndex: 1
       - equal:
           path: rules
-          value: [{apiGroups: [zendesk.ogen.krateo.io], resources: [supportrules], resourceNames: [web-app], verbs: [get, update, patch]}]
-        documentIndex: 1
+          value:
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [supportrules], resourceNames: [web-app], verbs: [get, update, patch]}
+            - {apiGroups: [zendesk.ogen.krateo.io], resources: [supportqueues], resourceNames: [support-queues], verbs: [get]}
+        documentIndex: 2
       - equal: {path: roleRef, value: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: support-rules-owner-web-app}}
-        documentIndex: 2
-      - equal: {path: subjects, value: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: web-app-owners}]}
-        documentIndex: 2
-      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: SupportRules, name: database, namespace: zendesk-example}
         documentIndex: 3
+      - equal: {path: subjects, value: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: web-app-owners}]}
+        documentIndex: 3
+      - containsDocument: {apiVersion: zendesk.ogen.krateo.io/v1alpha1, kind: SupportRules, name: database, namespace: zendesk-example}
+        documentIndex: 4
+      - equal: {path: spec.failurePolicy, value: Fail}
+        documentIndex: 5
+      - equal: {path: spec.validationActions, value: [Deny]}
+        documentIndex: 6
+      - equal: {path: spec.paramRef, value: {name: support-queues, parameterNotFoundAction: Deny}}
+        documentIndex: 6
 
-  - it: requesters read the rules, and only when the organisation has some
+  - it: two organisations with rules in one namespace fail (a namespace has one list)
+    template: templates/support-rules.yaml
+    set:
+      organisations:
+        - {name: one, namespace: shared, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app}]}
+        - {name: two, namespace: shared, tokenSecretRef: {name: t}, supportRules: [{blueprint: database}]}
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[1\\]: another organisation with supportRules or supportQueues uses the same namespace"}
+
+  - it: requesters read the rules and the queues by name, and only when the organisation has some
     template: templates/organisations.yaml
     documentIndex: 1
     set:
@@ -49,7 +75,7 @@ tests:
     asserts:
       - contains:
           path: rules
-          content: {apiGroups: [zendesk.ogen.krateo.io], resources: [supportrules], verbs: [get, list]}
+          content: {apiGroups: [zendesk.ogen.krateo.io], resources: [supportrules, supportqueues], verbs: [get]}
 
   - it: the same service twice in one namespace fails
     template: templates/support-rules.yaml
@@ -66,18 +92,18 @@ tests:
       - failedTemplate: {errorPattern: "organisations\\[0\\].supportRules\\[0\\].blueprint must be"}
 
   # a real cluster serves apiregistration.k8s.io/v1; an offline render doesn't
-  - it: a cluster without the kind is refused, naming the chart to install first
+  - it: a cluster without the kinds is refused, naming the chart to install first
     template: templates/support-rules.yaml
     capabilities: {apiVersions: [apiregistration.k8s.io/v1]}
     set:
       organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app}]}]
     asserts:
-      - failedTemplate: {errorPattern: "needs the kind SupportRules .* install the chart zendesk-organisations-crd first"}
+      - failedTemplate: {errorPattern: "need the kinds SupportRules and SupportQueues .* install the chart zendesk-organisations-crd first"}
 
-  - it: a cluster with the kind gets the object
+  - it: a cluster with both kinds gets the objects
     template: templates/support-rules.yaml
-    capabilities: {apiVersions: [apiregistration.k8s.io/v1, zendesk.ogen.krateo.io/v1alpha1/SupportRules]}
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, zendesk.ogen.krateo.io/v1alpha1/SupportRules, zendesk.ogen.krateo.io/v1alpha1/SupportQueues]}
     set:
       organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app}]}]
     asserts:
-      - hasDocuments: {count: 1}
+      - hasDocuments: {count: 4}

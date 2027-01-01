@@ -1,2 +1,3 @@
-# This chart has no settings: it installs one kind, SupportRules (zendesk.ogen.krateo.io/v1alpha1).
+# This chart has no settings: it installs the kinds SupportRules and SupportQueues
+# (zendesk.ogen.krateo.io/v1alpha1).
 {}

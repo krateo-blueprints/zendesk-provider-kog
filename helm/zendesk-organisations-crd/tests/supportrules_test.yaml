@@ -1,8 +1,7 @@
-suite: the SupportRules kind
-templates:
-  - templates/supportrules.yaml
+suite: the SupportRules and SupportQueues kinds
 tests:
   - it: one namespaced kind, kept when the chart is removed
+    template: templates/supportrules.yaml
     asserts:
       - hasDocuments: {count: 1}
       - isKind: {of: CustomResourceDefinition}
@@ -12,14 +11,25 @@ tests:
 
   - it: every list is a map or a set, so nothing can appear twice, and has a limit
     set: {global: {x: 1}}
+    template: templates/supportrules.yaml
     asserts:
       - equal: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.categories.x-kubernetes-list-type', value: map}
       - equal: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.categories.x-kubernetes-list-map-keys', value: [name]}
       - equal: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.categories.maxItems', value: 50}
-      - equal: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.categories.items.properties.subcategories.x-kubernetes-list-type', value: set}
+      - equal: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.categories.items.properties.subcategories.x-kubernetes-list-type', value: map}
       - equal: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.categories.items.properties.subcategories.maxItems', value: 30}
 
   - it: the spec stays optional (zendesk-organisations creates the object without one)
+    template: templates/supportrules.yaml
     asserts:
       - notExists: {path: 'spec.versions[0].schema.openAPIV3Schema.required'}
       - notExists: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.required'}
+
+  - it: the list of queues is a namespaced kind of its own, kept too
+    template: templates/supportqueues.yaml
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: metadata.name, value: supportqueues.zendesk.ogen.krateo.io}
+      - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+      - equal: {path: spec.scope, value: Namespaced}
+      - equal: {path: 'spec.versions[0].schema.openAPIV3Schema.properties.spec.properties.queues.maxItems', value: 100}

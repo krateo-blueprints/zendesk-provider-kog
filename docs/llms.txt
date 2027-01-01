@@ -15,7 +15,7 @@ samples/30-request.yaml: a ZendeskRequest, held until krateo_reference is set
 samples/40-conversation.yaml: a ZendeskRequestConversation (a request's public comments in status) and its Configuration
 samples/45-history.yaml: a ZendeskRequestHistory (a request's status and timestamps in status) and its Configuration
 samples/50-reply.yaml: a ZendeskRequestReply (one public comment, optionally solving) and its Configuration
-samples/60-support-rules.yaml: a SupportRules (the categories and queues of one service)
+samples/60-support-rules.yaml: a SupportQueues (the queues of the help desk) and a SupportRules (the categories and queues of one service)
 # Source (read at the same tag; the docs above are derived from these):
 README.md: the top-level entry point (what/install/configure/examples/docs/develop)
 helm/zendesk-kog/Chart.yaml: chart metadata, krateoSupportedVersion, sources
@@ -36,7 +36,7 @@ helm/zendesk-organisations/Chart.yaml: chart metadata
 helm/zendesk-organisations/values.yaml: organisations, zendesk target and tokenRotation values with rationale
 helm/zendesk-organisations/values.schema.json: the typed values schema (closed)
 helm/zendesk-organisations/templates/organisations.yaml: per organisation the Namespace, ZendeskRequestConfiguration, ESO Webhook generator + ExternalSecret, requester Role + RoleBinding
-helm/zendesk-organisations/templates/support-rules.yaml: per service an empty SupportRules object and its owners' Role + RoleBinding
+helm/zendesk-organisations/templates/support-rules.yaml: the SupportQueues list, per service an empty SupportRules object and its owners' Role + RoleBinding, and the admission policy that checks the queues
 helm/zendesk-organisations/tests/organisations_test.yaml, support_rules_test.yaml: helm-unittest suites for the organisations chart
-helm/zendesk-organisations-crd/templates/supportrules.yaml: the SupportRules kind
+helm/zendesk-organisations-crd/templates/supportrules.yaml, supportqueues.yaml: the SupportRules and SupportQueues kinds
 test/e2e/support_rules.py: what the kind refuses, who may change what, and that updates keep the rules

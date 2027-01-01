@@ -44,12 +44,12 @@ spec:
                 defaultQueue:
                   type: string
                   title: Default queue
-                  description: The support queue for requests whose category has no queue of its own. Leave it empty to use the queue the service itself names. The queue must exist in the help desk.
+                  description: The support queue for requests whose category has no queue of its own. Leave it empty to use the queue the service itself names. Choose one of the organisation's support queues.
                   maxLength: 63
-                  pattern: '^[a-z0-9_-]{1,63}$'
+                  pattern: '^([a-z0-9_-]{1,63})?$'
                   x-kubernetes-validations:
-                    - rule: self.matches('^[a-z0-9_-]{1,63}$')
-                      message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for the default queue.
+                    - rule: self.matches('^([a-z0-9_-]{1,63})?$')
+                      message: Use up to 63 lowercase letters, digits, hyphens or underscores for the default queue, or leave it empty.
                 categories:
                   type: array
                   title: Categories
@@ -92,24 +92,43 @@ spec:
                       queue:
                         type: string
                         title: Queue
-                        description: The support queue for this category. Leave it empty to use the default queue. The queue must exist in the help desk.
+                        description: The support queue for this category. Leave it empty to use the default queue. Choose one of the organisation's support queues.
                         maxLength: 63
-                        pattern: '^[a-z0-9_-]{1,63}$'
+                        pattern: '^([a-z0-9_-]{1,63})?$'
                         x-kubernetes-validations:
-                          - rule: self.matches('^[a-z0-9_-]{1,63}$')
-                            message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for the queue.
+                          - rule: self.matches('^([a-z0-9_-]{1,63})?$')
+                            message: Use up to 63 lowercase letters, digits, hyphens or underscores for the queue, or leave it empty.
                       subcategories:
                         type: array
                         title: Subcategories
-                        description: Finer choices inside this category. Each can be used once. Up to 30. Optional.
+                        description: Finer choices inside this category, in this order. Up to 30. Optional.
                         maxItems: 30
-                        x-kubernetes-list-type: set
+                        x-kubernetes-list-type: map
+                        x-kubernetes-list-map-keys: [name]
+                        x-kubernetes-validations:
+                          - rule: self.all(a, self.exists_one(b, b.title == a.title))
+                            message: Give every subcategory of a category a title of its own.
                         items:
-                          type: string
+                          type: object
                           title: Subcategory
-                          description: The short name of this subcategory in the help desk. Lowercase letters, digits, hyphens and underscores.
-                          maxLength: 63
-                          pattern: '^[a-z0-9_-]{1,63}$'
-                          x-kubernetes-validations:
-                            - rule: self.matches('^[a-z0-9_-]{1,63}$')
-                              message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for each subcategory.
+                          description: One finer choice inside the category.
+                          required: [name, title]
+                          properties:
+                            name:
+                              type: string
+                              title: Name
+                              description: The short name of this subcategory in the help desk. Each name can be used once in a category. Lowercase letters, digits, hyphens and underscores.
+                              maxLength: 63
+                              pattern: '^[a-z0-9_-]{1,63}$'
+                              x-kubernetes-validations:
+                                - rule: self.matches('^[a-z0-9_-]{1,63}$')
+                                  message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for the name of a subcategory.
+                            title:
+                              type: string
+                              title: Title
+                              description: The words people see when they choose this subcategory.
+                              minLength: 1
+                              maxLength: 80
+                              x-kubernetes-validations:
+                                - rule: self.trim() == self && self != ''
+                                  message: Write a title without spaces at its start or end.
