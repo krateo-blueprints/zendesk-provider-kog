@@ -7,8 +7,9 @@ description: >-
   after zendesk-kog, whose RestDefinition generates the ZendeskRequestConfiguration
   kind. The token Secret is created by an administrator, once per organisation.
   Deleting copies of closed requests after a set time (retention.afterClosed, off by
-  default) needs Kyverno 1.19 or later with the cleanup controller (on 1.16.0 the
-  policies are accepted but never delete anything).
+  default) needs Kyverno 1.19 or later with the cleanup controller.
+  Support categories and queues per service (organisations[].supportRules, off by
+  default) need the chart zendesk-organisations-crd, installed first.
 type: application
 version: CHART_VERSION
 appVersion: CHART_VERSION

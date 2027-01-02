@@ -18,14 +18,15 @@ by
 [`rest-dynamic-controller`](https://github.com/krateo-platformops/oasgen-provider/tree/main/go/rest-dynamic-controller),
 which calls Zendesk directly.
 
-Two Helm charts ship from this repo:
+Three Helm charts ship from this repo:
 
 - `zendesk-kog`: the `ZendeskRequest` `RestDefinition` and its embedded OpenAPI asset (a
   ConfigMap). The request envelope, the custom-field correlation and the cursor pagination
   are declared in the `RestDefinition`.
 - `zendesk-organisations`: one `ZendeskRequestConfiguration` per organisation, naming the
   Secret with its end-user token, with optional requester RBAC and optional token rotation
-  by External Secrets Operator.
+  by External Secrets Operator, and the support rules of its services.
+- `zendesk-organisations-crd`: the `SupportRules` and `SupportQueues` kinds, needed only with those support rules.
 
 ## The bundle (start here)
 
@@ -33,7 +34,7 @@ Two Helm charts ship from this repo:
   the trust boundary.
 - [usage](./usage.md): prerequisites, install, token Secrets, file a request, day-two
   operations.
-- [configuration](./configuration.md): the whole values surface of both charts, including
+- [configuration](./configuration.md): the whole values surface of the charts, including
   token rotation.
 - [api](./api.md): the `RestDefinition` input and the generated `ZendeskRequest` and
   `ZendeskRequestConfiguration` custom resources.
@@ -50,7 +51,8 @@ Two Helm charts ship from this repo:
   `values.yaml`; `tests/request_test.yaml` is the helm-unittest suite.
 - `helm/zendesk-organisations/`: the organisations chart. `templates/organisations.yaml`
   renders the per-organisation objects; `tests/organisations_test.yaml` is its suite.
-- `samples/`: a `ZendeskRequestConfiguration` and a `ZendeskRequest`.
+- `helm/zendesk-organisations-crd/`: the `SupportRules` and `SupportQueues` kinds.
+- `samples/`: a `ZendeskRequestConfiguration` and a `ZendeskRequest`; `60-support-rules.yaml` is a `SupportQueues` and a `SupportRules`.
 - `docs/ARCHITECTURE.md`: the flow diagram.
 
 ## Design notes

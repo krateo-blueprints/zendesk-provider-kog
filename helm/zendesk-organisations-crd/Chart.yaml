@@ -1,0 +1,16 @@
+apiVersion: v2
+name: zendesk-organisations-crd
+description: >-
+  The SupportRules and SupportQueues kinds for zendesk-organisations: the categories
+  people choose from when they ask for help with a service, the support queue each
+  category goes to, and the queues that exist in the help desk. Install it before
+  zendesk-organisations when organisations[].supportRules or .supportQueues is used.
+  Removing the chart keeps the kinds and every object.
+type: application
+version: CHART_VERSION
+appVersion: CHART_VERSION
+home: https://github.com/krateo-blueprints/zendesk-provider-kog
+sources:
+  - https://github.com/krateo-blueprints/zendesk-provider-kog
+icon: https://raw.githubusercontent.com/krateo-platformops/.github/f3ec1b9a1b91c76c58a4957a17c19a72c1e852f1/brand/logo.svg
+keywords: [zendesk, support, service-desk, crd]

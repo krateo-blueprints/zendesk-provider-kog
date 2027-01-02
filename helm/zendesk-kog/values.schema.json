@@ -109,6 +109,38 @@
                 }
               }
             },
+            "category": {
+              "type": "object",
+              "title": "Category field",
+              "description": "The optional category dropdown custom field (end-user visible). With fieldId set, spec.category is accepted and sent on create as the option's tag. With null, the generated CRD has no category property, so a CR cannot set it.",
+              "properties": {
+                "fieldId": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "title": "Field id",
+                  "minimum": 1,
+                  "default": null
+                }
+              }
+            },
+            "subcategory": {
+              "type": "object",
+              "title": "Subcategory field",
+              "description": "The optional subcategory dropdown custom field (end-user visible). With fieldId set, spec.subcategory is accepted and sent on create as the option's tag. With null, the generated CRD has no subcategory property, so a CR cannot set it.",
+              "properties": {
+                "fieldId": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "title": "Field id",
+                  "minimum": 1,
+                  "default": null
+                }
+              }
+            },
             "listMaxPages": {
               "type": "integer",
               "title": "List page cap",

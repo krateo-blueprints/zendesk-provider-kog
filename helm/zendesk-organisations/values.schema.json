@@ -85,6 +85,50 @@
             "type": "boolean",
             "description": "Also render a ZendeskRequestReplyConfiguration for this organisation, naming the same token Secret, so the ZendeskRequestReply kind (zendesk-kog restDefinitions.reply.enabled) can add comments. Adds the kind's Role rules to requesterGroups. Default false."
           },
+          "supportQueues": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "The queues that exist in the help desk, for this organisation: the only ones its support rules may name. Written into the one SupportQueues object of the namespace, support-queues. Needs the chart zendesk-organisations-crd.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 63,
+                  "pattern": "^[a-z0-9_-]{1,63}$",
+                  "description": "The queue's short name: the option's tag in the help desk."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The words people see."
+                }
+              }
+            }
+          },
+          "supportRules": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "The services whose categories and support queues can be edited in this organisation: one SupportRules object per entry, created empty. Needs the chart zendesk-organisations-crd.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "blueprint": {
+                  "type": "string",
+                  "description": "The name of the service's blueprint (its CompositionDefinition), a DNS-1123 label. It becomes the object's name."
+                },
+                "ownerGroups": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Groups that may read and change this one object. Empty: only administrators can change it."
+                }
+              }
+            }
+          },
           "retention": {
             "type": "object",
             "additionalProperties": false,

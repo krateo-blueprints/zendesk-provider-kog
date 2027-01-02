@@ -51,7 +51,8 @@ crd_has_queue() {
 import sys,json
 d=json.load(sys.stdin)
 v=d["spec"]["versions"][0]
-print("yes" if "queue" in v["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"] else "no")' 2>/dev/null
+n=sum(f in v["schema"]["openAPIV3Schema"]["properties"]["spec"]["properties"] for f in ("queue","category","subcategory"))
+print({0:"no",3:"yes"}.get(n,"only %d of the three" % n))' 2>/dev/null
 }
 wait_crd() {
   for _ in $(seq 1 90); do [ "$(crd_has_queue)" = "$1" ] && return 0; sleep 4; done
@@ -83,9 +84,10 @@ wait_rdc() {
   done
 }
 
-echo "== install, queue.fieldId=90000000000003"
-install --set restDefinitions.request.queue.fieldId=90000000000003 || fail "helm install"
-wait_crd yes || fail "CRD has no queue with fieldId set"
+FIELDS=(--set restDefinitions.request.queue.fieldId=90000000000003 --set restDefinitions.request.category.fieldId=90000000000004 --set restDefinitions.request.subcategory.fieldId=90000000000005)
+echo "== install, queue, category and subcategory with a field id"
+install "${FIELDS[@]}" || fail "helm install"
+wait_crd yes || fail "CRD has no queue, category and subcategory with their fieldId set"
 for crd in zendeskrequestconversations zendeskrequestreplies zendeskrequesthistories zendeskrequestconversationconfigurations zendeskrequestreplyconfigurations zendeskrequesthistoryconfigurations; do
   for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
   K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
@@ -114,13 +116,13 @@ rc=0
 python3 -I test/e2e/cases.py $NAMES || { echo "::error::main cases failed"; rc=1; }
 
 echo "== cap case, listMaxPages=2"
-install --set restDefinitions.request.queue.fieldId=90000000000003 --set restDefinitions.request.listMaxPages=2 || fail "helm upgrade listMaxPages"
+install "${FIELDS[@]}" --set restDefinitions.request.listMaxPages=2 || fail "helm upgrade listMaxPages"
 sleep 20; wait_rdc || fail "controller not rolled out after listMaxPages"
 python3 -I test/e2e/cases.py cap || { echo "::error::cap case failed"; rc=1; }
 
 echo "== list case, restDefinitions.list.enabled"
 list_install() {
-  install --set restDefinitions.request.queue.fieldId=90000000000003 --set restDefinitions.list.enabled=true "$@" || fail "helm upgrade list"
+  install "${FIELDS[@]}" --set restDefinitions.list.enabled=true "$@" || fail "helm upgrade list"
   for crd in zendeskrequestoverviews zendeskrequestoverviewconfigurations; do
     for _ in $(seq 1 90); do K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 && break; sleep 4; done
     K get crd "$crd.zendesk.ogen.krateo.io" >/dev/null 2>&1 || fail "CRD $crd was not generated"
@@ -153,12 +155,17 @@ python3 -I test/e2e/cases.py list || { echo "::error::list case failed"; rc=1; }
 helm uninstall zendesk-organisations -n krateo-system --wait --timeout 3m || fail "helm uninstall zendesk-organisations"
 [ -z "$(K get zendeskrequestoverviews.zendesk.ogen.krateo.io -A -o name)" ] || fail "a list object is left after the uninstall"
 
+echo "== support rules: the third chart, the rights per service, updates and the way back"
+cp -R helm/zendesk-organisations-crd "$W/zoc" && sed -i 's/CHART_VERSION/0.0.0-e2e/g' "$W/zoc/Chart.yaml"
+python3 -m pip install --quiet pyyaml==6.0.2 2>/dev/null || python3 -c 'import yaml' || fail "pyyaml"
+python3 test/e2e/support_rules.py "$W/zoc" "$W/zo" samples/60-support-rules.yaml || { echo "::error::support rules failed"; rc=1; }
+
 crd_status_has_queue() {
   K get crd zendeskrequests.zendesk.ogen.krateo.io -o json | python3 -c '
 import sys,json
 d=json.load(sys.stdin)
 v=d["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]
-print("yes" if "queue" in (v.get("status",{}).get("properties",{})) else "no")'
+print("yes" if  "queue" in v.get("status",{}).get("properties",{}) else "no")'
 }
 # The queue.fieldId=null assertions, run twice: after an in-place upgrade and on a fresh install.
 null_proof() {

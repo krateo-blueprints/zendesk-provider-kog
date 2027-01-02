@@ -1,0 +1,74 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: supportqueues.zendesk.ogen.krateo.io
+  annotations:
+    # Removing this chart keeps the kind, as it keeps SupportRules.
+    helm.sh/resource-policy: keep
+spec:
+  group: zendesk.ogen.krateo.io
+  scope: Namespaced
+  names:
+    kind: SupportQueues
+    listKind: SupportQueuesList
+    plural: supportqueues
+    singular: supportqueues
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          title: Support queues
+          description: The queues of the help desk that the support rules of an organisation may name. One object per organisation, named support-queues, written by the chart zendesk-organisations from supportQueues in its values.
+          properties:
+            apiVersion:
+              type: string
+            kind:
+              type: string
+            metadata:
+              type: object
+            spec:
+              type: object
+              title: Queues
+              description: The list of queues.
+              properties:
+                queues:
+                  type: array
+                  title: Queues
+                  description: The queues that exist in the help desk, in the order people see them. Up to 100.
+                  maxItems: 100
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [name]
+                  x-kubernetes-validations:
+                    - rule: self.all(a, self.exists_one(b, b.title == a.title))
+                      message: Give every queue a title of its own.
+                  items:
+                    type: object
+                    title: Queue
+                    description: One queue of the help desk.
+                    required: [name, title]
+                    properties:
+                      name:
+                        type: string
+                        title: Name
+                        description: The short name of this queue in the help desk. Each name can be used once. Lowercase letters, digits, hyphens and underscores.
+                        maxLength: 63
+                        pattern: '^[a-z0-9_-]{1,63}$'
+                        x-kubernetes-validations:
+                          - rule: self.matches('^[a-z0-9_-]{1,63}$')
+                            message: Use 1 to 63 lowercase letters, digits, hyphens or underscores for the name of a queue.
+                      title:
+                        type: string
+                        title: Title
+                        description: The words people see when they choose this queue.
+                        minLength: 1
+                        maxLength: 80
+                        x-kubernetes-validations:
+                          - rule: self.trim() == self && self != ''
+                            message: Write a title without spaces at its start or end.

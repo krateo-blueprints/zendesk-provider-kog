@@ -1,7 +1,7 @@
 ---
 type: Configuration
 title: zendesk-provider-kog — configuration
-description: The whole values surface of both charts — the Zendesk target and the ZendeskRequest RestDefinition of zendesk-kog, and the organisations, requester RBAC and External Secrets Operator token rotation of zendesk-organisations.
+description: The whole values surface of the charts — the Zendesk target and the ZendeskRequest RestDefinition of zendesk-kog, and the organisations, requester RBAC and External Secrets Operator token rotation of zendesk-organisations.
 resource: oci://ghcr.io/krateo-blueprints/charts/zendesk-kog
 tags: [values, helm, requests, organisations, token-rotation]
 timestamp: 2026-12-17T00:00:00Z
@@ -32,6 +32,8 @@ optional and off by default (mapped to `assets/conversation.yaml` and `assets/re
 | `restDefinitions.request.kind` | `ZendeskRequest` | generated Kind. |
 | `restDefinitions.request.referenceFieldId` | `0` (required) | id of the "Krateo reference" custom ticket field (Text, "Customers can edit") holding the correlation token; it belongs to your instance, so there is no default. It must be visible and editable to end users, or Zendesk silently discards the value and the request cannot be correlated. `0` fails rendering. |
 | `restDefinitions.request.queue.fieldId` | `null` | numeric id of the end-user visible "Krateo queue" dropdown custom field, whose option tags equal the queue names (e.g. `openstack-support`); a Zendesk trigger assigns the group from the tag. Set: `spec.queue` is accepted and sent as that field's value on create, and read back into `status.queue`. `null`: the CRD has no `spec.queue` property, so a CR cannot set it (`status.queue` stays declared, empty). Switching between set and null is an ordinary upgrade. |
+| `restDefinitions.request.category.fieldId` | `null` | numeric id of an end-user visible dropdown custom field for the category, on the form the requests use. Set: `spec.category` is accepted and sent on create as the option's tag, and Zendesk refuses a tag the dropdown does not have; `null`: the CRD has no `spec.category`. It is not read back into `status`: to see that Zendesk kept it (the field must be on the request's form and editable by end users), look at the ticket. |
+| `restDefinitions.request.subcategory.fieldId` | `null` | the same for the subcategory. Every value needs a custom field of its own: the same id twice fails rendering. |
 | `restDefinitions.request.ticketFormId` | `null` | ticket form to file requests with. `null` or `0` sends no `ticket_form_id` (the brand's default form). On an instance with custom ticket forms a custom field is applied only if it is on the request's form. `ticket_form_id` is enterprise-only, and Zendesk applies it for end users only when the form is end-user visible. Install-time only; a CR cannot set it. |
 | `restDefinitions.request.subjectPrefix` | `""` | prepended to every request subject, e.g. `"[e2e] "` on test installs so their tickets are recognisable in the agents' queue. JSON-escaped into the `requestTransform`. |
 | `restDefinitions.request.requestKind.fieldId` | `0` (required) | the "Request kind" tagger (dropdown) custom field, required for end users. `spec.kind` is sent in it. `0` or unset fails rendering. |
@@ -59,7 +61,7 @@ With all `false`, which is the default, the chart renders exactly what it did be
 
 Each kind is generated on its own, so each needs a `<Kind>Configuration` per organisation
 (`ZendeskRequestConversationConfiguration`, `ZendeskRequestHistoryConfiguration`, `ZendeskRequestReplyConfiguration`) naming the **same** token
-Secret: one end-user token, no new credential. `zendesk-organisations` renders them
+Secret: one end-user token, no new credential. Give every organisation a help desk login of its own and never share one: requests are found among those of the login, so two organisations with one login would find each other's. `zendesk-organisations` renders them
 (`organisations[].conversation` / `.reply`, below).
 
 ## End-user request tokens
@@ -93,6 +95,10 @@ typed by a closed `values.schema.json` (unknown keys are rejected).
 | `organisations[].listReaderGroups` | — | required with `list`; the groups that read the list object (`zendeskrequestoverviews` get/list/watch, `zendeskrequestoverviewconfigurations` get/list): the organisation's administrators. The list holds every request of the organisation the contact may see, also those sent by mail. |
 | `organisations[].organizationId` | — | the organisation's number in the service desk; required with `list`. It goes into the path of the call, so a login of another organisation is refused. |
 | `organisations[].displayName` | `name` | the organisation's name as the portal shows it (annotation `zendesk.krateo.io/organization` on the list object). |
+| `organisations[].supportQueues` | `[]` | `{name, title}` each: the queues that exist in the help desk, the only ones the organisation's support rules may name ([below](#support-rules-categories-and-queues-per-service)). At most 100. Needs the chart `zendesk-organisations-crd`. |
+| `organisations[].supportRules` | `[]` | the services whose support categories and queues can be edited in this organisation ([below](#support-rules-categories-and-queues-per-service)). Needs the chart `zendesk-organisations-crd`; without it the install or update stops before it changes anything. |
+| `organisations[].supportRules[].blueprint` | — | the name of the service's blueprint (its `CompositionDefinition`), a DNS-1123 label. It becomes the object's name; twice in one namespace fails rendering. |
+| `organisations[].supportRules[].ownerGroups` | `[]` | groups that may read and change this one object. Empty: only administrators can change it. |
 | `organisations[].tokenRotation` | `false` | rotate this organisation's token with External Secrets Operator ([below](#token-rotation-external-secrets-operator)). |
 | `organisations[].oauthClientId` | — | the identifier of the **public** OAuth client this organisation's token was authorized with; required with `tokenRotation`. One client per customer: a refresh must use the client the token was minted with. No client secret exists or is used. |
 | `resourceGroup` | `zendesk.ogen.krateo.io` | zendesk-kog's `resourceGroup`. |
@@ -112,6 +118,45 @@ per organisation:
 kubectl create secret generic zendesk-request-token -n <organisation-namespace> \
   --from-file=access_token=/dev/stdin   # paste the end-user access token, then Ctrl-D
 ```
+
+### Support rules: categories and queues per service
+
+The form in the portal needs a portal version that includes it; until then, change the object through the API.
+
+A `SupportRules` object holds, for one service, the categories people choose from when they ask for help and the support
+queue each category goes to. A `SupportQueues` object holds the queues of the help desk, one list per organisation. Install
+the chart that brings both kinds first, then name the queues and the services:
+
+```console
+$ helm install zendesk-organisations-crd oci://ghcr.io/krateo-blueprints/charts/zendesk-organisations-crd \
+    --version <version> --namespace krateo-system
+```
+
+```yaml
+organisations:
+  - name: example
+    namespace: zendesk-example
+    tokenSecretRef: {name: zendesk-request-token}
+    requesterGroups: [people]
+    supportQueues:
+      - {name: general-support, title: General support}
+      - {name: network-support, title: Network support}
+    supportRules:
+      - blueprint: web-app
+        ownerGroups: [web-app-owners]
+```
+
+- **Rules: the chart creates the object with an empty `spec` and never writes its content.** An update keeps what the owner wrote.
+- **Rules are never deleted by the chart**: they stay when their entry or the chart is removed, and when you go back to an older version. Delete an object by hand when nobody needs it any more. Before you go back to a version older than 0.8.0, take `supportRules` and `supportQueues` out of the values: those versions refuse the keys.
+- **Queues: an administrator adds or removes one in one place, `organisations[].supportQueues`** in the chart's values. The chart writes the list into the object `support-queues`, and that is what the portal shows. A change made in the object itself is refused with a message that names the value. If someone deletes the object, the check goes on working and the next update of the chart creates it again; until then the portal has no list to show.
+- **A queue that is not in the list is refused when the rule is saved**, with a message that names it, in the portal and through the API: the chart installs a `ValidatingAdmissionPolicy` per organisation that carries the same queues. Another organisation's queues do not count. Without `supportQueues` no rule can name a queue; rules without queues are still accepted. A change of the list takes effect a few seconds after the update, so a new queue can be refused for that moment. The portal's form shows a sentence of its own for a refused queue, in English and Italian: it is not in the list, and if it was added just now, save again in a moment. The message of the check stands in the details of the refusal.
+- **When a queue leaves the list while a rule still names it, nothing is changed for you** and nothing refuses the removal: the rule stays as it is. The client that files a request passes over such a queue (see below), and the owner's next change of the rule has to drop it. The portal doesn't leave it out silently: it marks the queue when the owner opens the form, and the owner chooses another one before saving.
+- **The list must match the help desk.** Nothing compares the two; Zendesk refuses a request with a queue, category or subcategory its dropdown does not have.
+- **Rights.** `ownerGroups` get `get`, `update` and `patch` on their own `SupportRules` object, never `create` or `delete`, `get` on the list, and `get` and `list` on the organisation's `ZendeskRequestConfiguration` objects, by which the portal finds the organisations. Those hold the name of the token's Secret, not the token. `requesterGroups` get `get` on both kinds, by name.
+- **The queue for a request**: the category's `queue`; without one, `defaultQueue`; without that, the queue the service itself names; without that, none. An empty text and a queue that is not in the list count as none. The client that files the request (the portal) reads the rules and writes `spec.queue`, `spec.category` and `spec.subcategory`; this chart does not route.
+- Both kinds are always in the group `zendesk.ogen.krateo.io`, whatever `resourceGroup` says: they are not generated.
+
+The fields and their limits are in [api](./api.md#supportrules-and-supportqueues-zendeskogenkrateioiov1alpha1), filled examples in `samples/60-support-rules.yaml`.
 
 ### Token rotation (External Secrets Operator)
 
@@ -177,14 +222,13 @@ kubectl get zendeskrequests.zendesk.ogen.krateo.io,zendeskrequestconversations.z
     | map(select(.kind != "ZendeskRequest") | select("\(.metadata.namespace)/\(.spec.request_id)" as $k | $requests | index($k) | not) | .metadata.namespace)
     | group_by(.) | .[] | "\(.[0]) \(length)"'
 ```
-- **A clean-up that has stopped.** When a run of a policy ends in an error (a refused delete, a refused or failed read of the request copies from inside the other copies' conditions, an expression that fails), Kyverno 1.19.2 retries ten times within seconds and then does not run that policy again. Fixing the cause is not enough. The policy shows no condition for it; `status.lastExecutionTime` stops moving:
+- **Supported: Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). Without the kind the install or update stops before it changes anything, with a message that names the missing kind and this setting. With `"0"` Kyverno is not needed.
+- **After you switch a period on, check that the clean-up runs.** `LAST_RUN` moves with every run of `retention.schedule`; look again after the next one, and whenever you change the schedule or update Kyverno. If it doesn't move, read the log of Kyverno's cleanup controller, remove the cause, then restart the cleanup controller.
 
 ```sh
 kubectl get namespaceddeletingpolicies.policies.kyverno.io -A -o custom-columns=NAMESPACE:.metadata.namespace,NAME:.metadata.name,LAST_RUN:.status.lastExecutionTime
 ```
 
-  When `LAST_RUN` is older than two periods of `retention.schedule`, read the reason (`kubectl -n kyverno logs deploy/kyverno-cleanup-controller`, lines with `Failed to process request`), remove the cause, then start it again: `kubectl -n kyverno rollout restart deploy/kyverno-cleanup-controller`. A change of the policy's `spec` starts it again too.
-- **A period needs Kyverno 1.19 or later** with the cleanup controller (`policies.kyverno.io/v1beta1` `NamespacedDeletingPolicy`). Without the kind the install or update stops before it changes anything, with a message that names the missing kind and this setting. On Kyverno 1.16.0 the policies are accepted but do not compile (`time.now()` is unknown there), so nothing is ever deleted; versions between the two were not tried. With `"0"` Kyverno is not needed.
 - **Upgrading from 0.6.0 or earlier:** nothing to do. Every copy is kept, as before, until you write a period.
 
 ## Group and logging

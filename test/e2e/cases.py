@@ -378,6 +378,51 @@ def queue_case(name):
 
 
 
+CATEGORY_FIELD, SUBCATEGORY_FIELD = 90000000000004, 90000000000005   # install with category.fieldId / subcategory.fieldId = these
+
+
+def category_case(name):
+    """Needs the chart installed with queue, category and subcategory field ids. Four CRs: all three values, a category
+    alone, none, and a category the dropdown does not have, which is refused and stored nowhere."""
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    admin("POST", "/_admin/reset", {"fill": 20, "force_cursor": FORCE,
+                                    "options": {str(CATEGORY_FIELD): ["network", "content"], str(SUBCATEGORY_FIELD): ["dns"]}})
+    want = {"cat-all": {"queue": "network-support", "category": "network", "subcategory": "dns"},
+            "cat-only": {"category": "content"}, "cat-none": {}}
+    ids = {QUEUE_FIELD: "queue", CATEGORY_FIELD: "category", SUBCATEGORY_FIELD: "subcategory"}
+    checks = {}
+    for n, values in want.items():
+        cr(n, "tok-" + n, **values)
+        o, c = settle(n, True)
+        checks[n + "_ready"] = (c.get("Ready") or {}).get("status") == "True"
+    cr("cat-unknown", "tok-cat-unknown", category="no-such-category")
+    o, c = settle("cat-unknown", False)
+    _, _, posts = calls()
+    sent = {}
+    for p in posts:
+        fields = ((p.get("body") or {}).get("request") or {}).get("custom_fields", [])
+        for n in [*want, "cat-unknown"]:
+            if any(f.get("value") == "tok-" + n for f in fields):
+                sent.setdefault(n, []).append({ids[f["id"]]: f["value"] for f in fields if f.get("id") in ids})
+
+    def ticket(n):
+        stored = admin("GET", "/_admin/store")
+        for i in stored if isinstance(stored, list) else stored.get("items", []):
+            if any(f.get("value") == "tok-" + n for f in i.get("custom_fields", [])):
+                return {ids[f["id"]]: f["value"] for f in i["custom_fields"] if f.get("id") in ids}
+    for n, values in want.items():
+        checks[n + "_sent_once"] = sent.get(n) == [values]
+        checks[n + "_in_the_ticket"] = ticket(n) == values   # status does not show the two fields: the ticket is the proof
+    checks["unknown_was_sent"] = bool(sent.get("cat-unknown")) and sent["cat-unknown"][0] == {"category": "no-such-category"}
+    checks["unknown_not_ready"] = (c.get("Ready") or {}).get("status") != "True"
+    checks["unknown_not_stored"] = stored_copies("tok-cat-unknown") == 0
+    k("-n", NS, "delete", f"zendeskrequests.{GROUP}", "--all", "--wait=true", check=False)
+    res = {"case": name, "sent": sent, "unknown": {t: [x.get("reason"), x.get("message")] for t, x in c.items()},
+           "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    return res["pass"]
+
+
 # ---- the conversation and reply kinds (chart installed with restDefinitions.conversation / .reply enabled) ----
 CRED_HEADERS = {"cookie", "x-api-key", "proxy-authorization"}
 WIRE_REQUEST = 1000   # the fake's first seeded request id
@@ -733,9 +778,68 @@ def history_case(name):
     return res["pass"]
 
 
-SPECIAL = {"queue": queue_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
+def same_reference_case(name):
+    """Two organisations with two logins file a request with the SAME reference: each gets and reads only its own ticket.
+    Control: a third organisation that shares the first one's login finds the first one's ticket and files nothing."""
+    logins = {"zk-login-a": "login-a", "zk-login-b": "login-b", "zk-login-shared": "login-a"}
+    kinds = ("zendeskrequestconversations", "zendeskrequests")
+
+    def put(ns, kind, name_, spec, version="v1alpha1"):
+        body = json.dumps({"apiVersion": f"{GROUP}/{version}", "kind": kind, "spec": spec,
+                           "metadata": {"name": name_, "namespace": ns, "annotations": {"krateo.io/deletion-policy": "orphan"}}})
+        k("apply", "-f", "-", inp=body)
+
+    def wait(ns, plural, name_, ready=True):
+        for _ in range(48 if ready else 12):
+            o = json.loads(k("-n", ns, "get", f"{plural}.{GROUP}", name_, "-o", "json"))
+            if any(c["type"] == "Ready" and c["status"] == "True" for c in (o.get("status") or {}).get("conditions", [])):
+                return True, o["status"]
+            time.sleep(5)
+        return False, o.get("status") or {}
+    admin("POST", "/_admin/reset", {"fill": 0, "per_login": True, "force_cursor": FORCE})
+    ensure_configuration("ZendeskRequestConversationConfiguration")   # waits until the kind is served
+    got = {}
+    for ns, login in logins.items():
+        k("create", "namespace", ns, check=False)
+        k("-n", ns, "create", "secret", "generic", "zendesk-request-token", f"--from-literal=access_token={login}", check=False)
+        for kind in ("ZendeskRequestConfiguration", "ZendeskRequestConversationConfiguration"):
+            put(ns, kind, "e2e", {"authentication": {"bearer": {"tokenRef": {"name": "zendesk-request-token", "namespace": ns, "key": "access_token"}}}})
+        ref = {"configurationRef": {"name": "e2e", "namespace": ns}}
+        put(ns, "ZendeskRequest", "same", {**ref, "subject": f"title of {ns}", "description": f"text of {ns}", "krateo_reference": "tok-same"}, "v2")
+        ok, st = wait(ns, "zendeskrequests", "same")
+        got[ns] = {"ready": ok, "id": st.get("id")}
+        if ok:
+            put(ns, "ZendeskRequestConversation", "same", {**ref, "request_id": int(st["id"])})
+            ok, cs = wait(ns, "zendeskrequestconversations", "same")
+            got[ns].update(read=ok, comments=[c.get("body") for c in cs.get("comments") or []])
+    a, b, shared = (got[n] for n in logins)
+    if b["ready"]:   # the first organisation asks for the other one's ticket by its number
+        put("zk-login-a", "ZendeskRequestConversation", "not-mine", {"configurationRef": {"name": "e2e", "namespace": "zk-login-a"}, "request_id": int(b["id"])})
+        foreign_ready, foreign = wait("zk-login-a", "zendeskrequestconversations", "not-mine", ready=False)
+    else:
+        foreign_ready, foreign = True, {}
+    titles = {str(i["id"]): i["subject"] for i in admin("GET", "/_admin/store")}
+    _, _, posts = calls()
+    checks = {
+        "each_ready": a["ready"] and b["ready"],
+        "two_tickets": a["id"] != b["id"],
+        "own_title": all(titles.get(str(got[n]["id"]), "").endswith(f"title of {n}") for n in ("zk-login-a", "zk-login-b")),
+        "own_comments": all(got[n].get("comments") == [f"text of {n}"] for n in ("zk-login-a", "zk-login-b")),
+        "each_filed_once": [p["token"] for p in posts] == ["login-a", "login-b"],
+        "other_number_reads_nothing": not foreign_ready and not foreign.get("comments"),
+        "control_shared_login_gets_the_other_ticket": shared["id"] == a["id"] and shared.get("comments") == ["text of zk-login-a"],
+    }
+    for ns in logins:   # their controllers re-read on every resync, and later cases count the calls
+        for plural in kinds:
+            k("-n", ns, "delete", f"{plural}.{GROUP}", "--all", "--wait=true", check=False)
+    res = {"case": name, "got": got, "titles": titles, "checks": checks, "pass": all(checks.values())}
+    print(json.dumps(res))
+    return res["pass"]
+
+
+SPECIAL = {"queue": queue_case, "category": category_case, "refused-trace": refused_trace, "revoked-on-post": token_case, "revoked-on-all": token_case,
            "revoked-delete": token_case, "forbidden-delete": forbidden_delete,
-           "conversation": conversation_case, "history": history_case, "reply": reply_case, "reply-lost": reply_lost_case}
+           "conversation": conversation_case, "history": history_case, "reply": reply_case, "reply-lost": reply_lost_case, "same-reference": same_reference_case}
 
 
 if __name__ == "__main__":

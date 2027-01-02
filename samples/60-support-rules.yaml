@@ -1,0 +1,37 @@
+# The queues of the help desk that the rules below may name. zendesk-organisations creates this object from
+# organisations[].supportQueues; its name is always support-queues.
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: SupportQueues
+metadata:
+  name: support-queues
+  namespace: zendesk-example
+spec:
+  queues:
+    - name: general-support
+      title: General support
+    - name: network-support
+      title: Network support
+---
+# The support rules of one service. `metadata.name` is the name of the service's blueprint (the name of its
+# CompositionDefinition); the namespace is the organisation's, where its requests live.
+# zendesk-organisations creates the object with an empty spec; the service's owner fills it in.
+apiVersion: zendesk.ogen.krateo.io/v1alpha1
+kind: SupportRules
+metadata:
+  name: web-app
+  namespace: zendesk-example
+spec:
+  defaultQueue: general-support
+  categories:
+    - name: network
+      title: Network
+      description: The page is slow, or it does not open at all.
+      queue: network-support
+      subcategories:
+        - name: dns
+          title: Name resolution
+        - name: firewall
+          title: Firewall
+    - name: content
+      title: Page content
+      description: A text or a picture on the page is wrong.

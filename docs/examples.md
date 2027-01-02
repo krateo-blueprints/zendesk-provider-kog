@@ -30,6 +30,8 @@ The runnable manifests live in `samples/`. Both assume the `krateo-system` names
 - [samples/50-reply.yaml](../samples/50-reply.yaml): a `ZendeskRequestReplyConfiguration` and a
   `ZendeskRequestReply` that adds one public comment to request `4242`. Needs
   `restDefinitions.reply.enabled`.
+- [samples/60-support-rules.yaml](../samples/60-support-rules.yaml): the `SupportQueues` of an organisation and the
+  `SupportRules` of a service (`web-app`), with two categories. Needs the chart `zendesk-organisations-crd`.
 
 ## Walk-throughs
 

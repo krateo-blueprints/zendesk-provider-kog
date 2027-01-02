@@ -15,6 +15,11 @@
 #       conversation: true                # optional: also a ZendeskRequestConversationConfiguration (same token Secret)
 #       reply: true                       # optional: also a ZendeskRequestReplyConfiguration (same token Secret)
 #       history: true                     # optional: also a ZendeskRequestHistoryConfiguration (same token Secret)
+#       supportQueues:                    # optional: the queues of the help desk that support rules may name
+#         - {name: general-support, title: General support}
+#       supportRules:                     # optional: services whose categories and support queues can be edited
+#         - blueprint: web-app            # the service's blueprint (its CompositionDefinition's name)
+#           ownerGroups: [web-app-owners] # optional: groups that may change this one object
 #
 # requesterGroups grant exactly what the portal's service desk needs in the namespace:
 # zendeskrequests get/list/watch/create (no update, no delete) and zendeskrequestconfigurations
@@ -26,6 +31,16 @@
 # flags render that Configuration next to the organisation's ZendeskRequestConfiguration, naming the SAME
 # token Secret (one end-user token, no new credential), and add the kind's rules to requesterGroups'
 # Role. Set them only where zendesk-kog enables restDefinitions.conversation / restDefinitions.reply / restDefinitions.history.
+#
+# supportQueues (default none): the queues that exist in the help desk. They go into the one SupportQueues object of the
+# organisation's namespace, support-queues; change them here, not in the object. supportRules (default none): one SupportRules
+# object per entry, named after the blueprint, with the categories people choose from and the queue each goes to. The chart
+# creates it empty and never writes its content, so an update keeps what the owner wrote; it also stays when the entry or the
+# chart is removed. A rule that names a queue outside supportQueues is refused when it is saved,
+# by a ValidatingAdmissionPolicy per organisation that carries the same list.
+# ownerGroups may read and change that one object, and can't create or delete any; without ownerGroups only
+# administrators change it. requesterGroups may read both kinds by name. Install the chart zendesk-organisations-crd first:
+# it brings both kinds.
 organisations: []
 
 # The Zendesk instance and the PUBLIC OAuth client the organisations' tokens were authorized with.
@@ -67,9 +82,8 @@ configurationVersion: v1alpha1
 #   The other copies go with their request copy; one whose request copy is missing stays (docs/configuration.md counts them).
 # A period needs Kyverno 1.19 or later with the policies.kyverno.io NamespacedDeletingPolicy kind (the cleanup controller);
 # without the kind the install stops and says so. With "0" Kyverno is not needed. When something is missing or unreadable nothing is deleted.
-# Operating notes: Kyverno 1.19.2 may stop sweeping after a failed sweep. Watch status.lastExecutionTime of every policy: older than
-# three runs of its schedule means the policy has stopped; restart the cleanup controller. The objects are updated in place by helm
-# upgrade (test/e2e/retention_uid_upgrade.sh checks it); don't delete and create them again.
+# After you switch it on, check status.lastExecutionTime of every policy after the next run of the schedule (docs/configuration.md
+# has the command).
 retention:
   afterClosed: "0"                # keep every copy
   schedule: "17 3 * * *"          # daily, in the cleanup controller's time zone (UTC by default)

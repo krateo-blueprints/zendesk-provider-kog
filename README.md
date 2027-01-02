@@ -33,7 +33,8 @@ Details in [docs/overview.md](./docs/overview.md) and
 | `helm/zendesk-kog/` | Helm chart: the `ZendeskRequest` `RestDefinition`, its OAS asset (ConfigMap), `values.schema.json`, helm-unittest tests. Renders nothing until `restDefinitions.request.enabled=true`. |
 | `helm/zendesk-kog/assets/request.yaml` | The hand-curated Zendesk Requests OpenAPI subset; `servers[0].url` is `zendesk.baseUrl`. |
 | `helm/zendesk-organisations/` | Helm chart: one `ZendeskRequestConfiguration` per organisation, naming its token Secret (never holding it), optional requester RBAC, and optional token rotation with External Secrets Operator. Install it after zendesk-kog. See [configuration](docs/configuration.md#organisations-the-zendesk-organisations-chart). |
-| `samples/` | A `ZendeskRequestConfiguration` and a `ZendeskRequest`; optionally a `ZendeskRequestConversation` and a `ZendeskRequestReply`. |
+| `helm/zendesk-organisations-crd/` | Helm chart: the `SupportRules` and `SupportQueues` kinds, the support categories and queues of a service. Needed only with `organisations[].supportRules` or `.supportQueues`; install it before zendesk-organisations. |
+| `samples/` | A `ZendeskRequestConfiguration` and a `ZendeskRequest`; optionally a `ZendeskRequestConversation`, a `ZendeskRequestReply` and a `SupportRules`. |
 
 ### Removed in this release
 
@@ -142,7 +143,7 @@ The full documentation bundle follows the Krateo Documentation Standard:
 - [docs/index.md](./docs/index.md): the map of the bundle.
 - [docs/overview.md](./docs/overview.md): the KOG model and the request flow.
 - [docs/usage.md](./docs/usage.md): install and day-two operations.
-- [docs/configuration.md](./docs/configuration.md): the whole values surface of both charts.
+- [docs/configuration.md](./docs/configuration.md): the whole values surface of the charts.
 - [docs/api.md](./docs/api.md): the RestDefinition and the generated CRDs.
 - [docs/examples.md](./docs/examples.md): the runnable samples.
 - [docs/release.md](./docs/release.md): how the charts ship.
@@ -152,13 +153,13 @@ The full documentation bundle follows the Krateo Documentation Standard:
 
 ## Develop & release
 
-- **Charts.** `helm/zendesk-kog/` and `helm/zendesk-organisations/` carry
+- **Charts.** The three charts under `helm/` carry
   `CHART_VERSION` placeholders. `.github/workflows/charts.yaml` runs
   `helm lint --strict`, a `helm template` with a `global` value, and helm-unittest
   (`helm/*/tests/`) on every PR and push to `main`, then `test/contract/test_comments_reply.py`, an
   offline contract test of the conversation and reply kinds against the fake Zendesk.
 - **Release.** A bare-semver tag runs `release-oci.yaml`, which calls the shared `release-oci`
-  workflow: it stamps the placeholders and pushes both charts to
+  workflow: it stamps the placeholders and pushes the three charts to
   `oci://ghcr.io/krateo-blueprints/charts/<chart>`.
 - **CI.** `lint.yaml` runs the shared docs-standard linter, `security.yml` the shared
   security workflow, `preflight-refs.yaml` resolves every chart and image reference

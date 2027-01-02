@@ -36,8 +36,31 @@
   schema) is declared either way, empty when unrouted, because additionalStatusFields is append-only.
 */ -}}
 {{- $queueField := int64 ((($rd.queue).fieldId) | default 0) }}
-{{- if lt $queueField 0 }}
-{{- fail "restDefinitions.request.queue.fieldId must be a positive field id or null" }}
+{{- /*
+  Two more optional dropdown custom fields, category.fieldId and subcategory.fieldId, handled as queue is: unset
+  drops the field from the generated CRD. They are not read back into status: additionalStatusFields is append-only, so a
+  version that adds to it can't be replaced by an older one.
+*/ -}}
+{{- $categoryField := int64 ((($rd.category).fieldId) | default 0) }}
+{{- $subcategoryField := int64 ((($rd.subcategory).fieldId) | default 0) }}
+{{- $dropdowns := list (dict "name" "queue" "id" $queueField) (dict "name" "category" "id" $categoryField) (dict "name" "subcategory" "id" $subcategoryField) }}
+{{- $set := list }}
+{{- $unset := list }}
+{{- $ids := dict (toString $ref) "referenceFieldId" (toString $kindField) "requestKind.fieldId" }}
+{{- range $dropdowns }}
+{{- if lt .id (int64 0) }}
+{{- fail (printf "restDefinitions.request.%s.fieldId must be a positive field id or null" .name) }}
+{{- end }}
+{{- if gt .id (int64 0) }}
+{{- $taken := get $ids (toString .id) }}
+{{- if $taken }}
+{{- fail (printf "restDefinitions.request.%s.fieldId and restDefinitions.request.%s name the same field: every value needs a custom field of its own" .name $taken) }}
+{{- end }}
+{{- $_ := set $ids (toString .id) (printf "%s.fieldId" .name) }}
+{{- $set = append $set . }}
+{{- else }}
+{{- $unset = append $unset .name }}
+{{- end }}
 {{- end }}
 {{- $maxPages := int64 ($rd.listMaxPages | default 50) }}
 {{- if or (lt $maxPages 1) (gt $maxPages 1000) }}
@@ -67,10 +90,12 @@ spec:
     #   - an empty krateo_reference HOLDS the CR (nothing is filed).
     #   - delete is a no-op that releases the finalizer: Zendesk is never called, the request stays.
     # Status is projected from the matched list item.
-    {{- if not (gt $queueField 0) }}
-    # No routing configured: spec.queue is dropped from the generated CRD (mutable, unlike additionalStatusFields).
+    {{- with $unset }}
+    # Fields without a field id are dropped from the generated CRD (mutable, unlike additionalStatusFields).
     excludedSpecFields:
-      - queue
+      {{- range . }}
+      - {{ . }}
+      {{- end }}
     {{- end }}
     additionalStatusFields:
       - id
@@ -95,11 +120,11 @@ spec:
             {request: (
               {
                 comment: {body: .description},
-                custom_fields: {{ if gt $queueField 0 }}({{ end }}[
+                custom_fields: {{ if $set }}({{ end }}[
                   {id: {{ $ref }}, value: .krateo_reference},
                   {id: {{ $kindField }}, value: ({{ toJson $tags }}[.kind // "Bug"])}
-                ]{{ if gt $queueField 0 }}
-                  + (if (.queue // "") != "" then [{id: {{ $queueField }}, value: .queue}] else [] end)){{ end }}
+                ]{{ range $set }}
+                  + (if (.{{ .name }} // "") != "" then [{id: {{ .id }}, value: .{{ .name }}}] else [] end){{ end }}{{ if $set }}){{ end }}
               }
               + (if (.subject // "") != "" then {subject: ({{ toJson (toString ($rd.subjectPrefix | default "")) }} + .subject)} else {} end)
               + (if (.priority // "") != "" then {priority: .priority} else {} end)

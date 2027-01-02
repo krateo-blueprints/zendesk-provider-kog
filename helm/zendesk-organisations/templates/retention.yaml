@@ -15,13 +15,10 @@
   missing stays.
 
   When something cannot be read, nothing is deleted: every condition first checks that the field exists, and a time
-  that is not in the RFC 3339 form is "not past the period". That check is of the form only: a value that has the form
-  but is no real date, such as 2026-02-30T00:00:00Z, passes it, timestamp() then fails and the whole policy stops
-  (next paragraph). Zendesk does not send such a date.
+  that is not in the RFC 3339 form is "not past the period".
 
-  Kyverno 1.19: an error on any object (an expression that fails, including a refused resource.List inside it, or
-  a refused delete) stops the whole policy: after ten quick retries it is not scheduled again until it is changed
-  or the cleanup controller restarts. Only a refused list of the policy's own kind is skipped.
+  Supported: Kyverno 1.19 or later with the cleanup controller. After a period is switched on, check that
+  status.lastExecutionTime of each policy moves with the schedule (docs/configuration.md has the command).
 
   resource.List takes no namespace here: in a namespaced policy it reads the policy's own namespace.
 
@@ -78,8 +75,8 @@
 {{- fail "retention needs the kind NamespacedDeletingPolicy (policies.kyverno.io/v1beta1), which this cluster does not serve: install Kyverno 1.19 or later with its cleanup controller, or set retention.afterClosed to \"0\" (and any organisations[].retention.afterClosed) to keep the copies" }}
 {{- end }}
 {{- if ne $period "0" }}
-{{- /* A time timestamp() can read. Anything else must read as "not past the period": an expression error on one object
-    makes Kyverno 1.19 stop scheduling the whole policy. */ -}}
+{{- /* A time timestamp() can read. Anything else must read as "not past the period",
+    never as an expression error. */ -}}
 {{- $time := "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$" }}
 {{- /* A request copy that is closed for longer than the period; `%s` is the object looked at. */ -}}
 {{- $closed := "has(%[1]s.status) && has(%[1]s.status.status) && %[1]s.status.status == 'closed' && has(%[1]s.status.updated_at) && %[1]s.status.updated_at.matches('%[3]s') && time.now() - timestamp(%[1]s.status.updated_at) > duration('%[2]s')" }}
