@@ -297,7 +297,8 @@ def twin(x, *queues):
 
 
 def in_twin(x, q):
-    return k("-n", f"zk-twin-{x}", "patch", f"supportrules.{GROUP}", "web-app", "--type=merge", "-p", json.dumps({"spec": {"defaultQueue": q}}))
+    # never stored: a save that got in before the new check is active would make every repeat an unchanged one, which passes
+    return k("-n", f"zk-twin-{x}", "patch", f"supportrules.{GROUP}", "web-app", "--type=merge", "--dry-run=server", "-p", json.dumps({"spec": {"defaultQueue": q}}))
 
 
 for x in "ab":   # namespaces that exist already, as an administrator's own do
