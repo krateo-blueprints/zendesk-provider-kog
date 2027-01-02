@@ -313,6 +313,65 @@ soon(lambda: in_twin("a", "no-such-queue"), "control: its check is gone, so the 
 unknown(in_twin("b", "only-a"), "the other one's check is still there", "only-a")
 same("keeps the rules")
 
+# ---- the owner reads the blueprint's record, that one and no other
+CD, REC = "compositiondefinitions.core.krateo.io", "zk-records"
+READS = {**OWNED, "definitionNamespace": REC}
+SECOND = {"name": "second", "namespace": "zk-rules-second", "createNamespace": True, "tokenSecretRef": {"name": "t"},
+          "supportRules": [{"blueprint": "web-app", "ownerGroups": ["second-owners"], "definitionNamespace": REC}]}
+DB_ONLY = {**FREE, "definitionNamespace": REC}
+
+
+def record(name, *who, ns=REC):
+    return k("-n", ns, "get", CD, name, *who)
+
+
+def readers():
+    r = k("get", "role,rolebinding", "-A", "-o", "json")
+    return sorted({(i["metadata"]["namespace"], i["metadata"]["name"]) for i in json.loads(r.stdout)["items"] if ".support-rules-owner-" in i["metadata"]["name"]}) if r.returncode == 0 else r.stderr
+
+
+if k("get", "crd", CD).returncode != 0:      # a stand-in where core-provider isn't installed
+    need(k("create", "-f", "-", inp=json.dumps({"apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition", "metadata": {"name": CD},
+        "spec": {"group": "core.krateo.io", "scope": "Namespaced", "names": {"kind": "CompositionDefinition", "plural": "compositiondefinitions", "singular": "compositiondefinition"},
+                 "versions": [{"name": "v1alpha1", "served": True, "storage": True, "schema": {"openAPIV3Schema": {"type": "object", "x-kubernetes-preserve-unknown-fields": True}}}]}})), "a stand-in for the kind of the records")
+    need(k("wait", "--for=condition=Established", f"crd/{CD}", "--timeout=60s"), "it is served")
+need(helm(CHART, orgs(READS, FREE)), "a namespace that doesn't exist doesn't break the update")
+row(readers() == [], f"and gives nobody a right: {readers()}")
+same("keeps the rules")
+need(write("web-app", *owner), "the owner's other rights are there")
+k("create", "ns", REC)
+need(helm(CHART, orgs(READS, FREE)), "the next update, now that the namespace exists")
+row(readers() == [(REC, f"{NS}.support-rules-owner-web-app")], f"adds the right: {readers()}")
+time.sleep(1)
+r = record("web-app", *owner)
+row(r.returncode != 0 and "NotFound" in r.stderr, "a record that isn't there: not found, and nothing else breaks: " + r.stderr.strip()[:200])
+refused(record("web-app", "--as=eve", "--as-group=strangers"), "control: somebody without the right is refused, not told that it's missing")
+for ns in (REC, NS):
+    for n in ("web-app", "database"):
+        need(k("-n", ns, "create", "-f", "-", inp=json.dumps({"apiVersion": "core.krateo.io/v1alpha1", "kind": "CompositionDefinition", "metadata": {"name": n},
+            "spec": {"chart": {"url": "oci://registry.example.invalid/" + n, "version": "0.0.1"}}})), f"the record {ns}/{n}")
+need(record("web-app", *owner), "the owner reads the own blueprint's record")
+refused(record("database", *owner), "the owner can't read another record in the same namespace")
+refused(record("web-app", *owner, ns=NS), "nor one with the same name in another namespace")
+refused(k("-n", REC, "get", CD, *owner), "nor list them")
+refused(k("-n", REC, "label", CD, "web-app", "note=x", *owner), "nor change the own one")
+refused(k("-n", REC, "delete", CD, "web-app", *owner), "nor delete it")
+refused(record("web-app", *person), "people who raise requests get no right on it")
+need(helm(CHART, orgs(READS, DB_ONLY, others=[SECOND])), "a second organisation with owners of its own, the same blueprint and the same namespace; a service without owners")
+row(readers() == sorted([(REC, f"{NS}.support-rules-owner-web-app"), (REC, "zk-rules-second.support-rules-owner-web-app")]), f"each organisation has its own, the service without owners none: {readers()}")
+time.sleep(1)
+need(record("web-app", *owner), "the first one's owner still reads it")
+need(record("web-app", "--as=sam", "--as-group=second-owners"), "the second one's owner too")
+need(helm(CHART, orgs(OWNED, FREE)), "the setting is taken out")
+row(readers() == [], f"the rights are gone: {readers()}")
+time.sleep(1)
+refused(record("web-app", *owner), "the owner can't read the record any more")
+need(helm(CHART, orgs(READS, FREE)), "the setting comes back")
+need(k("delete", "ns", REC, "--timeout=120s"), "the namespace is deleted")
+need(helm(CHART, orgs(READS, FREE)), "an update after that succeeds")
+row(readers() == [], f"and leaves the right out: {readers()}")
+same("keeps the rules")
+
 # control: a chart that writes a spec would overwrite the owner's, so the rows above can turn red
 bad = os.path.join(W, "bad")
 shutil.copytree(CHART, bad)

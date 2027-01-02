@@ -11,6 +11,12 @@ timestamp: 2026-12-17T00:00:00Z
 
 Curated history; release notes live in GitHub Releases.
 
+## 2027-01-02 — 0.9.0: owners can read their service's blueprint
+
+**New, off by default** (`zendesk-organisations`): `organisations[].supportRules[].definitionNamespace` lets the service's
+`ownerGroups` read its `CompositionDefinition`, that one object by name, for a page that shows the blueprint
+([configuration](./configuration.md#support-rules-categories-and-queues-per-service)). Without the setting nothing changes.
+
 ## 2027-01-02 — 0.8.0: categories and support rules per service
 
 **New, off by default** (`zendesk-kog`): `restDefinitions.request.category.fieldId` and `subcategory.fieldId` send

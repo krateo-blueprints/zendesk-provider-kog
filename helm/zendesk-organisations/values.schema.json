@@ -125,6 +125,10 @@
                     "minLength": 1
                   },
                   "description": "Groups that may read and change this one object. Empty: only administrators can change it."
+                },
+                "definitionNamespace": {
+                  "type": "string",
+                  "description": "The namespace of the service's CompositionDefinition. Set, ownerGroups may also read that one object (get, by name), for a page that shows the blueprint. Empty: they get no right on it. A namespace that doesn't exist gives nothing."
                 }
               }
             }
