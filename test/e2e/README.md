@@ -63,8 +63,8 @@ point: without this the suite passed while production refused every lookup. The 
 
 `support_rules.py <zendesk-organisations-crd chart> <zendesk-organisations chart> <example>` (run by `ci.sh` after the list case)
 checks the kinds `SupportRules` and `SupportQueues`: what they refuse and in which words, who may change which object, that a
-queue outside the organisation's list is refused, and that an update, the way back to 0.7.0 and a removed entry keep what the
-owner wrote.
+queue outside the organisation's list is refused, that an owner reads the own blueprint's record and no other, and that an
+update, the way back to 0.7.0 and a removed entry keep what the owner wrote.
 
 The token cases rotate the `zendesk-request-token` Secret between two fake values, so they also
 prove the controller picks up a rotated token. They always restore the original value.

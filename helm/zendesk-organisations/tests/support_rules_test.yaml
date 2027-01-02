@@ -165,3 +165,80 @@ tests:
       organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app}]}]
     asserts:
       - hasDocuments: {count: 6}
+
+  - it: owners may read their own blueprint's record, that one object and nothing else there
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app, ownerGroups: [owners, more], definitionNamespace: blueprints}]}]
+    asserts:
+      - hasDocuments: {count: 10}
+      - containsDocument: {apiVersion: rbac.authorization.k8s.io/v1, kind: Role, name: zendesk-example.support-rules-owner-web-app, namespace: blueprints}
+        documentIndex: 4
+      - equal: {path: rules, value: [{apiGroups: [core.krateo.io], resources: [compositiondefinitions], resourceNames: [web-app], verbs: [get]}]}
+        documentIndex: 4
+      - containsDocument: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, name: zendesk-example.support-rules-owner-web-app, namespace: blueprints}
+        documentIndex: 5
+      - equal: {path: roleRef, value: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: zendesk-example.support-rules-owner-web-app}}
+        documentIndex: 5
+      - equal: {path: subjects, value: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: owners}, {apiGroup: rbac.authorization.k8s.io, kind: Group, name: more}]}
+        documentIndex: 5
+
+  - it: a record's namespace without owner groups gives nobody a right
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app, definitionNamespace: blueprints}]}]
+    asserts:
+      - hasDocuments: {count: 6}
+
+  - it: an empty definitionNamespace adds nothing
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app, ownerGroups: [owners], definitionNamespace: ""}]}]
+    asserts:
+      - hasDocuments: {count: 8}
+
+  - it: a badly written definitionNamespace fails
+    template: templates/support-rules.yaml
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app, ownerGroups: [owners], definitionNamespace: "A b"}]}]
+    asserts:
+      - failedTemplate: {errorPattern: "organisations\\[0\\].supportRules\\[0\\].definitionNamespace must be the name of a namespace"}
+
+  - it: on a cluster that has the namespace the right is there
+    template: templates/support-rules.yaml
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, zendesk.ogen.krateo.io/v1alpha1/SupportRules, zendesk.ogen.krateo.io/v1alpha1/SupportQueues]}
+    kubernetesProvider:
+      scheme:
+        "v1/Namespace": {gvr: {version: v1, resource: namespaces}, namespaced: false}
+      objects:
+        - {apiVersion: v1, kind: Namespace, metadata: {name: blueprints}}
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app, ownerGroups: [owners], definitionNamespace: blueprints}]}]
+    asserts:
+      - hasDocuments: {count: 10}
+
+  - it: a namespace the cluster doesn't have leaves the right out and the rest as it is
+    template: templates/support-rules.yaml
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, zendesk.ogen.krateo.io/v1alpha1/SupportRules, zendesk.ogen.krateo.io/v1alpha1/SupportQueues]}
+    kubernetesProvider:
+      scheme:
+        "v1/Namespace": {gvr: {version: v1, resource: namespaces}, namespaced: false}
+      objects:
+        - {apiVersion: v1, kind: Namespace, metadata: {name: another}}
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app, ownerGroups: [owners], definitionNamespace: blueprints}]}]
+    asserts:
+      - hasDocuments: {count: 8}
+
+  - it: so does one that is being deleted
+    template: templates/support-rules.yaml
+    capabilities: {apiVersions: [apiregistration.k8s.io/v1, zendesk.ogen.krateo.io/v1alpha1/SupportRules, zendesk.ogen.krateo.io/v1alpha1/SupportQueues]}
+    kubernetesProvider:
+      scheme:
+        "v1/Namespace": {gvr: {version: v1, resource: namespaces}, namespaced: false}
+      objects:
+        - {apiVersion: v1, kind: Namespace, metadata: {name: blueprints, deletionTimestamp: "2027-01-01T00:00:00Z", finalizers: [example.com/wait]}}
+    set:
+      organisations: [{name: example, namespace: zendesk-example, tokenSecretRef: {name: t}, supportRules: [{blueprint: web-app, ownerGroups: [owners], definitionNamespace: blueprints}]}]
+    asserts:
+      - hasDocuments: {count: 8}

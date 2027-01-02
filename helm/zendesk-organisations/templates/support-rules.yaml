@@ -20,8 +20,15 @@
   anything changes; an offline render knows no cluster's kinds and goes on (see retention.yaml).
 
   Owners get no create and no delete, and resourceNames holds them to their own object.
+
+  definitionNamespace adds a second Role in the namespace of the service's CompositionDefinition: get on that one object,
+  for a page that shows the blueprint. Helm can't create a Role in a namespace that is missing or being deleted, so there
+  the Role is left out and comes with the first update after the namespace exists. An offline render knows no cluster's
+  namespaces and shows it. Several organisations may name the same one, so the Role's name starts with the organisation's
+  namespace.
 */ -}}
 {{- $apis := .Capabilities.APIVersions }}
+{{- $live := $apis.Has "apiregistration.k8s.io/v1" }}
 {{- $noKind := and ($apis.Has "apiregistration.k8s.io/v1") (not (and ($apis.Has "zendesk.ogen.krateo.io/v1alpha1/SupportRules") ($apis.Has "zendesk.ogen.krateo.io/v1alpha1/SupportQueues"))) }}
 {{- $seen := dict }}
 {{- $lists := dict }}
@@ -73,6 +80,11 @@ spec:
 {{- fail (printf "%s: this blueprint is listed twice for the same namespace" $where) }}
 {{- end }}
 {{- $_ := set $seen $key true }}
+{{- with $s.definitionNamespace }}
+{{- if not (and (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" (toString .)) (le (len (toString .)) 63)) }}
+{{- fail (printf "%s.definitionNamespace must be the name of a namespace, a DNS-1123 label" $where) }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: zendesk.ogen.krateo.io/v1alpha1
 kind: SupportRules
@@ -127,6 +139,48 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: Group
     name: {{ . | quote }}
+{{- end }}
+{{- with $s.definitionNamespace }}
+{{- $there := true }}
+{{- if $live }}
+{{- $found := lookup "v1" "Namespace" "" . }}
+{{- $there = and $found (not (dig "metadata" "deletionTimestamp" "" ($found | default dict))) }}
+{{- end }}
+{{- if $there }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $o.namespace }}.support-rules-owner-{{ $b }}
+  namespace: {{ . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+rules:
+  - apiGroups: [core.krateo.io]
+    resources: [compositiondefinitions]
+    resourceNames: [{{ $b | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $o.namespace }}.support-rules-owner-{{ $b }}
+  namespace: {{ . }}
+  labels:
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $o.namespace }}.support-rules-owner-{{ $b }}
+subjects:
+{{- range $s.ownerGroups }}
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ . | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
